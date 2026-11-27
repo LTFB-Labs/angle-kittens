@@ -1,0 +1,10 @@
+{
+  "id": "angle-kittens",
+  "name": "Angle Kittens",
+  "description": "Скачай под точния ъгъл, мери с транспортир, смятай с триъгълници и спаси котката-помощник.",
+  "icon": "icon.svg",
+  "route": "angle-kittens",
+  "contract": 2,
+  "permissions": ["user", "settings", "storage", "badges"],
+  "entry": "academy-app.js"
+}

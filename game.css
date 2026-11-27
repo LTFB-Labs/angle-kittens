@@ -1,0 +1,326 @@
+/* Angle Kittens: the page around the kitchen, the HUD, the cat's speech bubble and the screens over the canvas.
+   Sizes inside the stage are in cqw (its width), so everything scales with the canvas. Colours: bright blue,
+   orange and white, like a cartoon poster. */
+
+html, body { margin: 0; min-height: 100%; }
+body { background: #2f8fe8; }
+
+.angle-kittens {
+  --ak-font: "Baloo 2", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --ak-ink: #3a2219;
+  --ak-blue: #1b6fd1;
+  --ak-orange: #ff6b2c;
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  overflow: hidden;
+  font-family: var(--ak-font);
+  color: #fff;
+  background:
+    radial-gradient(50% 40% at 85% 10%, rgba(255,255,255,.35), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, #ff8a4c 0%, transparent 70%),
+    linear-gradient(160deg, #5cbcff 0%, #2f8fe8 60%, #1f78d6 100%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- the stage ---------- */
+.ak-stage {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 1.2cqw;
+  background: #2f8fe8;
+  box-shadow: 0 1cqw 4cqw rgba(10, 50, 120, .45);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ak-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.ak-stage canvas:active { cursor: grabbing; }
+
+/* ---------- HUD ---------- */
+.ak-hud {
+  position: absolute; left: 1.6cqw; right: 8cqw; top: 1.4cqw;
+  display: flex; gap: 1cqw; align-items: center;
+  pointer-events: none;
+}
+.ak-pill {
+  display: flex; align-items: center; gap: .8cqw;
+  height: 4.4cqw; padding: 0 1.6cqw;
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ak-blue);
+  box-shadow: 0 .5cqw 0 rgba(10, 60, 140, .3);
+  font-size: 2.3cqw; font-weight: 800; line-height: 1; white-space: nowrap;
+}
+.ak-pill b { font-size: 2.7cqw; color: var(--ak-orange); }
+.ak-icon { font-size: 2.4cqw; }
+.ak-level { background: var(--ak-orange); color: #fff; }
+.ak-level b { color: #fff; }
+.ak-goal { margin: 0 auto; background: #ffd23f; color: var(--ak-ink); font-size: 2.4cqw; }
+.ak-goal[hidden] { display: flex; visibility: hidden; }
+.ak-lives { gap: .3cqw; padding: 0 1.2cqw; }
+.ak-lives i { font-style: normal; font-size: 2.6cqw; }
+.ak-lives i.ak-lost { filter: grayscale(1); opacity: .3; }
+
+.ak-round {
+  position: absolute; right: 1.6cqw; top: 1.4cqw;
+  width: 4.4cqw; height: 4.4cqw; padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 .5cqw 0 rgba(10, 60, 140, .3);
+  color: var(--ak-blue); font: 800 1.8cqw var(--ak-font);
+  cursor: pointer;
+}
+.ak-round:active { transform: translateY(.3cqw); box-shadow: 0 .2cqw 0 rgba(10, 60, 140, .3); }
+.ak-round:focus-visible { outline: .4cqw solid #ffd23f; outline-offset: .3cqw; }
+
+/* ---------- the cat's speech bubble ---------- */
+.ak-bubble {
+  position: absolute;
+  transform: translate(-82%, -100%);
+  width: max-content;
+  max-width: 30cqw;
+  padding: 1.2cqw 1.8cqw;
+  border-radius: 2.4cqw;
+  background: #fff;
+  color: var(--ak-ink);
+  box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
+  text-align: center;
+  pointer-events: none;
+  animation: ak-pop .25s ease-out;
+}
+.ak-bubble::after {
+  content: ''; position: absolute; right: 12%; bottom: -1.4cqw;
+  border: .9cqw solid transparent; border-top: 1.2cqw solid #fff; border-bottom: 0;
+}
+.ak-bubble b { display: block; font-size: 2.3cqw; line-height: 1.15; }
+.ak-bubble small { display: block; margin-top: .4cqw; font-size: 1.6cqw; line-height: 1.2; color: #5b6b82; }
+.ak-bubble.ak-right { transform: translate(-18%, -100%); }
+.ak-bubble.ak-right::after { right: auto; left: 12%; }
+@keyframes ak-pop { from { scale: .8; opacity: 0; } }
+
+.ak-rotate { display: none; margin: 4vw 6vw 0; font-size: 4vw; text-align: center; }
+/* the game turns itself on an upright screen (main.js adds .ak-turned), so this hint is not needed */
+
+/* ---------- screens: start, pause, game over ---------- */
+.ak-screen {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  padding: 2cqw;
+  background: rgba(20, 80, 170, .55);
+  backdrop-filter: blur(3px);
+}
+.ak-screen[hidden] { display: none; }
+.ak-card {
+  width: min(66cqw, 100%); max-height: 100%; overflow: auto;
+  box-sizing: border-box;
+  padding: 2.6cqw 3.4cqw 2.4cqw;
+  border-radius: 3cqw;
+  background: #fff;
+  color: var(--ak-ink);
+  text-align: center;
+  box-shadow: 0 1cqw 0 rgba(10, 60, 140, .35);
+}
+.ak-title {
+  margin: 0;
+  font-size: 6.4cqw; font-weight: 800; line-height: 1; text-transform: uppercase; letter-spacing: -.1cqw;
+  color: #fff;
+  -webkit-text-stroke: .9cqw var(--ak-blue);
+  paint-order: stroke fill;
+  text-shadow: 0 .7cqw 0 #0f4f9e;
+}
+.ak-title.ak-small { font-size: 4.4cqw; margin-bottom: 1.4cqw; }
+.ak-lead { margin: 1cqw 0 1.4cqw; font-size: 3cqw; font-weight: 800; color: var(--ak-orange); }
+.ak-rules { margin: 0 0 1.2cqw; padding: 0; list-style: none; text-align: left; font-size: 1.9cqw; line-height: 1.35; }
+.ak-rules li { position: relative; padding-left: 3cqw; margin-bottom: .8cqw; }
+.ak-rules li::before {
+  content: ''; position: absolute; left: 0; top: .5cqw;
+  width: 1.6cqw; height: 1.6cqw; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffc49e, var(--ak-orange) 60%, #c94612);
+}
+.ak-help { margin: 0 0 1.2cqw; font-size: 1.5cqw; line-height: 1.35; color: #5b6b82; }
+.ak-best, .ak-record { margin: 0 0 1.2cqw; font-size: 2.4cqw; font-weight: 800; }
+.ak-record { color: var(--ak-orange); }
+.ak-final { margin: 0 0 1cqw; font-size: 3.6cqw; font-weight: 800; color: var(--ak-blue); }
+.ak-sub { margin: 1cqw 0; font-size: 2.2cqw; }
+.ak-top { margin: 0 0 1.6cqw; padding: 0; list-style: none; font-size: 2cqw; }
+.ak-top li {
+  display: grid; grid-template-columns: 4cqw 1fr 1fr 1.3fr; align-items: center;
+  padding: .7cqw 1.6cqw; border-radius: 1.6cqw;
+}
+.ak-top li:nth-child(odd) { background: rgba(27, 111, 209, .07); }
+.ak-top li.ak-me { background: #ffd23f; font-weight: 800; }
+.ak-top b { font-size: 2.4cqw; color: var(--ak-blue); }
+.ak-button {
+  display: block; width: 100%;
+  margin-top: 1.2cqw; padding: 1.4cqw;
+  border: 0; border-radius: 99px;
+  background: linear-gradient(#ff9a5c, var(--ak-orange));
+  box-shadow: 0 .7cqw 0 #c94612;
+  color: #fff; font: 800 3cqw var(--ak-font);
+  cursor: pointer;
+}
+.ak-button:active { transform: translateY(.5cqw); box-shadow: 0 .2cqw 0 #c94612; }
+.ak-button:focus-visible { outline: .4cqw solid var(--ak-blue); outline-offset: .3cqw; }
+.ak-button.ak-secondary { background: linear-gradient(#7cc8ff, #2f8fe8); box-shadow: 0 .7cqw 0 #1b6fd1; }
+.ak-details { margin-top: 1.6cqw; font-size: 1.9cqw; text-align: left; }
+.ak-details summary { cursor: pointer; font-weight: 800; text-align: center; }
+
+/* ---------- the campaign (main.js): buttons, number pad, padlocks, map bar, scenes ---------- */
+.ak-buttons { position: absolute; right: 1.6cqw; top: 1.4cqw; display: flex; gap: .8cqw; }
+.ak-buttons .ak-round { position: static; }
+.ak-round.ak-dev { background: #ffd23f; color: #3a2219; font-size: 1.6cqw; }
+
+.ak-bubble.ak-center { transform: translate(-50%, 0); }
+.ak-bubble.ak-center::after { display: none; }
+
+.ak-pad {
+  position: absolute; right: 1.6cqw; top: 8cqw;
+  width: 17cqw; padding: 1cqw;
+  border-radius: 2cqw; background: #fff; color: var(--ak-ink);
+  box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
+}
+.ak-pad[hidden] { display: none; }
+.ak-pad-show { text-align: center; font-size: 3.4cqw; font-weight: 800; color: var(--ak-blue); margin-bottom: .6cqw; }
+.ak-pad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5cqw; }
+.ak-pad-keys button {
+  height: 3.8cqw; border: 0; border-radius: 1cqw; background: #e8f3ff; color: var(--ak-ink);
+  font: 800 2.2cqw var(--ak-font); cursor: pointer;
+}
+.ak-pad-keys button:active { transform: translateY(.2cqw); }
+.ak-pad-keys .ak-go { grid-column: 1 / -1; background: var(--ak-orange); color: #fff; }
+
+.ak-lock {
+  position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 1.2cqw;
+}
+.ak-lock[hidden] { display: none; }
+.ak-locks { display: flex; gap: 1.6cqw; }
+.ak-lockbox {
+  display: grid; justify-items: center; gap: .6cqw;
+  padding: 1cqw; border-radius: 1.6cqw; background: #ffd23f; border: .35cqw solid var(--ak-ink);
+  box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
+}
+.ak-lockbox canvas { width: 17cqw; height: 12.75cqw; border-radius: 1cqw; background: #fff; }
+.ak-lockbox.ak-open { background: #8ee07a; }
+.ak-shake { animation: ak-shake .4s; }
+@keyframes ak-shake { 25% { translate: -.8cqw 0; } 50% { translate: .8cqw 0; } 75% { translate: -.5cqw 0; } }
+.ak-spin { display: flex; align-items: center; gap: .8cqw; color: var(--ak-ink); }
+.ak-spin b { min-width: 7cqw; text-align: center; font-size: 2.4cqw; }
+.ak-spin button {
+  width: 3.6cqw; height: 3.6cqw; border: 0; border-radius: 50%; background: #fff; color: var(--ak-blue);
+  font: 800 1.8cqw var(--ak-font); cursor: pointer;
+}
+.ak-unlock { width: auto; padding: 1cqw 4cqw; margin: 0; }
+
+.ak-screen.ak-top-only { inset: 0 0 auto 0; padding: 1.2cqw 1.6cqw; background: none; backdrop-filter: none; pointer-events: none; }
+.ak-screen.ak-top-only > * { pointer-events: auto; }
+.ak-maptop { display: flex; align-items: center; gap: 1.4cqw; }
+.ak-maptop .ak-title { margin: 0; font-size: 3.6cqw; }
+.ak-button.ak-mini { width: auto; margin: 0; padding: .8cqw 2.4cqw; font-size: 2cqw; }
+.ak-maptop .ak-mini { margin-left: auto; }
+.ak-button.ak-off { opacity: .5; cursor: not-allowed; }
+
+.ak-screen.ak-captions { inset: auto 0 0 0; padding: 1.4cqw; background: none; backdrop-filter: none; place-items: end center; }
+.ak-caption {
+  width: min(80cqw, 100%); padding: 1.4cqw 2cqw; border-radius: 2cqw;
+  background: rgba(255,255,255,.95); color: var(--ak-ink); box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
+}
+.ak-caption p { margin: 0 0 1cqw; font-size: 2.2cqw; line-height: 1.3; font-weight: 700; }
+.ak-caption-buttons { display: flex; justify-content: flex-end; gap: 1cqw; }
+
+.ak-dim { opacity: .2; }
+.ak-final { letter-spacing: .4cqw; color: #f0a500; }
+
+.ak-practice { position: relative; height: 100vh; height: 100dvh; }
+.ak-back { position: absolute; left: 1.2cqw; bottom: 1.2cqw; top: auto; right: auto; width: 5vmin; height: 5vmin; font-size: 2.6vmin; z-index: 5; }
+
+/* always sideways: on an upright screen the whole game is turned 90° clockwise */
+.angle-kittens.ak-turned {
+  position: fixed; top: 0; left: 100vw; left: 100dvw;
+  width: 100vh; width: 100dvh; height: 100vw; height: 100dvw;
+  transform-origin: 0 0; transform: rotate(90deg);
+}
+.ak-practice.angle-kittens { height: 100%; }
+.ak-pad { width: 22cqw; }
+.ak-pad-note { margin: 0 0 .8cqw; font-size: 1.6cqw; font-weight: 800; line-height: 1.2; color: var(--ak-ink); }
+.ak-pad-note small { display: block; margin-top: .3cqw; font-size: 1.3cqw; font-weight: 600; color: #5b6b82; }
+.ak-pad-ask { margin: 0 0 .8cqw; text-align: center; font-size: 2cqw; font-weight: 800; color: var(--ak-blue); }
+.ak-choices { display: grid; grid-template-columns: 1fr 1fr; gap: .8cqw; }
+.ak-choices button {
+  height: 5.4cqw; border: 0; border-radius: 1.4cqw; background: #ffd23f; color: var(--ak-ink);
+  font: 800 2.8cqw var(--ak-font); cursor: pointer; box-shadow: 0 .4cqw 0 #d9a400;
+}
+.ak-choices button:active { transform: translateY(.3cqw); box-shadow: 0 .1cqw 0 #d9a400; }
+
+/* ---------- a phone held sideways: on a computer the game sits in a phone frame ---------- */
+.angle-kittens.ak-framed { background: radial-gradient(70% 60% at 50% 40%, #3b4a63, #161c26); }
+.ak-framed .ak-stage {
+  border-radius: 46px;
+  box-shadow: 0 0 0 13px #121317, 0 0 0 15px #3c4049, 0 24px 60px rgba(0, 0, 0, .55);
+}
+.ak-framed .ak-stage::after {
+  /* the front camera, at the side like on a phone held sideways */
+  content: ''; position: absolute; left: 10px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px;
+  border-radius: 50%; background: #121317; pointer-events: none; z-index: 10;
+}
+.angle-kittens.ak-framed::after {
+  content: 'Така изглежда на телефон: 844 × 390 точки, колкото iPhone 15 хоризонтално';
+  position: absolute; left: 0; right: 0; bottom: 14px;
+  text-align: center; font: 700 13px system-ui, sans-serif; color: rgba(255,255,255,.55);
+}
+
+/* ---------- the start screen ---------- */
+.ak-screen.ak-start { background: none; backdrop-filter: none; place-items: start center; padding-top: 4cqw; pointer-events: none; }
+.ak-screen.ak-start > * { pointer-events: auto; }
+.ak-startbox { display: grid; justify-items: center; gap: .6cqw; text-align: center; }
+.ak-title.ak-big { font-size: 7.4cqw; }
+.ak-startbox .ak-lead { margin: 0 0 1cqw; color: #fff; -webkit-text-stroke: .35cqw #c94612; paint-order: stroke fill; font-size: 2.8cqw; }
+.ak-startbuttons { display: flex; gap: 1.4cqw; }
+.ak-startbuttons .ak-button { width: auto; min-width: 20cqw; margin: 0; padding: 1.2cqw 3cqw; }
+.ak-starsline { color: #fff; font-weight: 800; font-size: 2cqw; margin: .4cqw 0 0; }
+.ak-maptop .ak-home { position: static; }
+
+/* ---------- the calculator (world 3): the child decides what to compute ---------- */
+.ak-pad.ak-pad-calc { top: 6.6cqw; bottom: 1.6cqw; width: 26cqw; padding: 1cqw; flex-direction: column; }
+.ak-pad.ak-pad-calc { display: flex; }
+.ak-pad-calc .ak-calc-keys { flex: 1; grid-auto-rows: 1fr; }
+.ak-pad-calc .ak-calc-keys button { height: auto; font-size: 2.4cqw; }
+.ak-pad-calc .ak-pad-ask { margin-bottom: .6cqw; }
+.ak-pad-calc .ak-pad-note { margin-bottom: .5cqw; font-size: 1.4cqw; }
+.ak-calc-help { margin: 0 0 .5cqw; text-align: center; font-size: 1.5cqw; font-weight: 800; color: var(--ak-blue); }
+.ak-calc-screen {
+  display: flex; flex-direction: column; align-items: flex-end; justify-content: center;
+  min-height: 6.4cqw; margin-bottom: .7cqw; padding: .3cqw 1cqw;
+  border-radius: 1cqw; background: #dfeccf; box-shadow: inset 0 .2cqw 0 rgba(0, 0, 0, .12);
+  font-variant-numeric: tabular-nums; color: #24341a;
+}
+.ak-calc-screen span { min-height: 1.8cqw; font-size: 1.5cqw; font-weight: 700; opacity: .75; }
+.ak-calc-screen b { font-size: 3.4cqw; line-height: 1.1; }
+.ak-calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45cqw; }
+.ak-calc-keys button {
+  height: 3.5cqw; border: 0; border-radius: .9cqw; background: #eef3fa; color: var(--ak-ink);
+  font: 800 1.8cqw var(--ak-font); box-shadow: 0 .25cqw 0 #c3cfdf; cursor: pointer;
+}
+.ak-calc-keys button.ak-op { background: #ffd23f; box-shadow: 0 .25cqw 0 #d9a91c; }
+.ak-calc-keys button.ak-fn { background: #ffe1d6; box-shadow: 0 .25cqw 0 #e8b4a2; }
+.ak-calc-keys button:active { transform: translateY(.2cqw); box-shadow: none; }
+.ak-calc-jump {
+  width: 100%; height: 5cqw; margin-top: .7cqw; border: 0; border-radius: 1cqw;
+  background: var(--ak-orange); color: #fff; font: 800 2.3cqw var(--ak-font);
+  box-shadow: 0 .3cqw 0 #c9541f; cursor: pointer;
+}
+.ak-calc-jump:disabled { background: #c9d3df; box-shadow: none; cursor: default; }
+
+/* Measure: a lower answer panel, the protractor waits under it at the bottom right */
+.ak-pad.ak-pad-measure { top: 6.6cqw; }
+.ak-pad-measure .ak-pad-note { font-size: 1.4cqw; margin-bottom: .5cqw; }
+.ak-pad-measure .ak-pad-ask { margin-bottom: .5cqw; font-size: 1.8cqw; }
+.ak-pad-measure .ak-choices button { height: 4.2cqw; font-size: 2.4cqw; }
+
+/* hidden always wins over a display set above (the HUD and the calculator use flex) */
+.angle-kittens [hidden] { display: none !important; }
