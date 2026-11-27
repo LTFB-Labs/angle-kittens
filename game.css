@@ -179,6 +179,8 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 .ak-buttons { position: absolute; right: 1.6cqw; top: 1.4cqw; display: flex; gap: .8cqw; }
 .ak-buttons .ak-round { position: static; }
 .ak-round.ak-dev { background: #ffd23f; color: #3a2219; font-size: 1.6cqw; }
+.ak-round.ak-tilt { width: auto; padding: 0 1cqw; display: flex; align-items: center; gap: .4cqw; cursor: pointer; }
+.ak-tilt input { width: 1.8cqw; height: 1.8cqw; margin: 0; accent-color: #ff6b2c; }
 
 .ak-bubble.ak-center { transform: translate(-50%, 0); }
 .ak-bubble.ak-center::after { display: none; }

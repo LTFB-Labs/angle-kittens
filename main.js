@@ -530,7 +530,7 @@ export function startApp(root, platformApi) {
         <div class="ak-pill ak-goal" data-stars hidden></div>
       </div>
       <div class="ak-buttons" data-buttons hidden>
-        ${LEVEL_BUTTONS ? '<button type="button" class="ak-round ak-dev" data-act="prev" title="Предишно ниво (dev)">◀</button><button type="button" class="ak-round ak-dev" data-act="next" title="Следващо ниво (dev)">▶</button>' : ''}
+        ${LEVEL_BUTTONS ? '<button type="button" class="ak-round ak-dev" data-act="prev" title="Предишно ниво (dev)">◀</button><button type="button" class="ak-round ak-dev" data-act="next" title="Следващо ниво (dev)">▶</button><label class="ak-round ak-dev ak-tilt" title="Наклон: завърти телефона като волан"><input type="checkbox" data-tilt>📱</label>' : ''}
         <button type="button" class="ak-round" data-act="restart" title="Отначало" aria-label="Отначало">↻</button>
         <button type="button" class="ak-round" data-act="map" title="Картата" aria-label="Картата">⌂</button>
       </div>
@@ -899,6 +899,13 @@ export function startApp(root, platformApi) {
   /** The joystick of Follow: it appears where the finger touches; its direction is the direction of the jump. @type {{bx: number, by: number, x: number, y: number} | null} */
   let joy = null;   // .sling: the knob is in the lower half, pulled back like an elastic band
   const JOY_R = 115;   // big, so a finger can steer it easily
+  // tilt (the 📱 box): the phone turned like a steering wheel turns the angle, a tap jumps
+  let tiltOn = false;
+  /** @type {{x: number, y: number} | null} gravity on the screen when the jump began: held like that it is 90° */
+  let tiltZero = null;
+  /** @type {number | null} */
+  let tiltAim = null;
+  let tiltSeen = false;
   /** @type {any} */
   let shot = null;
   let cloth = 0;
@@ -963,6 +970,7 @@ export function startApp(root, platformApi) {
     pad.hidden = true;
     stepMisses = 0;
     figT = 0;
+    tiltZero = null; tiltAim = null;   // tilt: the way the phone is held now is 90°
     sayStep();
   }
 
@@ -1225,6 +1233,12 @@ export function startApp(root, platformApi) {
     if (view !== 'level' || !L || L.recipe.mode === 'lock') return;
     clock += dt;
     figT += dt;
+    if (tiltOn && tiltAim !== null && L.recipe.mode === 'follow' && state === 'aim' && !joy) {
+      let a = tiltAim;
+      if (step()?.ask.kind && Math.abs(a - 90) < 4) a = 90;
+      if (Math.round(a) !== Math.round(aim) && Math.abs(a - aim) > 2) sound('click');
+      aim = a; pull = 56;
+    }
     dogAwake += dt;
     if (state === 'intro' && clock > 0.6) {
       state = 'aim';
@@ -1335,7 +1349,8 @@ export function startApp(root, platformApi) {
       drawJoy(g, joy.bx, joy.by, joy.x, joy.y, 1);
     }
     if (L.recipe.mode === 'measure' && (state === 'aim' || state === 'intro')) { drawVertex(g, step()); drawProtractor(g, protractor.x, protractor.y, protractor.R, true); }
-    if (showPullHint && state === 'aim' && !aiming) drawPullHint(g, t);
+    if (showPullHint && state === 'aim' && !aiming && !tiltOn) drawPullHint(g, t);
+    if (tiltOn && L.recipe.mode === 'follow' && state === 'aim') popText(g, 'Завърти телефона като волан и докосни екрана за скок', W / 2, H - 26, 20, 1);
     if (state === 'hit' && womanSince >= 0) {
       const since = womanSince;
       const walkIn = ease(clamp((since - 0.3) / 0.7, 0, 1));
@@ -1754,6 +1769,48 @@ export function startApp(root, platformApi) {
   }
 
 
+  /**
+   * Tilt: gravity on the plane of the screen. The angle between the way it points now and the way it pointed when the
+   * jump began is how far the phone was turned, like a steering wheel (clockwise: forward, to a smaller angle).
+   * Only the change is used, so it works however the phone is held and whatever sign the browser gives.
+   */
+  function onTilt(event) {
+    const g0 = event.accelerationIncludingGravity;
+    if (!g0 || g0.x == null || g0.y == null) return;
+    const len = Math.hypot(g0.x, g0.y);
+    if (len < 2.5) return;   // lying flat: no clear tilt
+    const c = { x: g0.x / len, y: g0.y / len };
+    tiltSeen = true;
+    if (!tiltZero) { tiltZero = c; tiltAim = 90; return; }
+    const roll = (Math.atan2(tiltZero.x * c.y - tiltZero.y * c.x, tiltZero.x * c.x + tiltZero.y * c.y) * 180) / Math.PI;
+    const target = clamp(90 - roll * 2, 5, 175);
+    tiltAim = tiltAim === null ? target : tiltAim + (target - tiltAim) * 0.35;
+  }
+  async function setTilt(on) {
+    const box = /** @type {HTMLInputElement | null} */ (root.querySelector('[data-tilt]'));
+    if (on) {
+      const DM = /** @type {any} */ (globalThis.DeviceMotionEvent);
+      try {
+        // iPhone: the motion sensor only after the user allows it, and only from a tap
+        if (DM && typeof DM.requestPermission === 'function' && (await DM.requestPermission()) !== 'granted') throw new Error('denied');
+      } catch {
+        if (box) box.checked = false;
+        say('Телефонът не позволи наклона.', 'Разреши „Motion & Orientation“ за Safari и опитай пак.');
+        return;
+      }
+      tiltOn = true; tiltZero = null; tiltAim = null; tiltSeen = false;
+      addEventListener('devicemotion', onTilt);
+      setTimeout(() => { if (tiltOn && !tiltSeen) { setTilt(false); if (box) box.checked = false; say('Тук няма сензор за наклон.', 'Пробвай на телефон.'); } }, 1500);
+    } else {
+      tiltOn = false; tiltAim = null; tiltZero = null; pull = 0;
+      removeEventListener('devicemotion', onTilt);
+    }
+  }
+  root.addEventListener('change', (event) => {
+    const el = /** @type {HTMLInputElement} */ (event.target);
+    if (el.matches?.('[data-tilt]')) setTilt(el.checked);
+  });
+
   canvas.addEventListener('pointerdown', (event) => {
     unlockAudio();
     const p = toGame(event);
@@ -1768,6 +1825,7 @@ export function startApp(root, platformApi) {
       return;
     }
     if (L.recipe.mode !== 'follow') return;
+    if (tiltOn && tiltAim !== null) { showPullHint = false; jump(Math.round(aim)); return; }
     // the joystick: wherever the finger touches, so it never covers the kitten
     joy = { bx: p.x, by: p.y, x: p.x, y: p.y };
     aiming = true;
@@ -1911,6 +1969,7 @@ export function startApp(root, platformApi) {
   const dispose = () => {
     cancelAnimationFrame(frame);
     removeEventListener('keydown', onKey);
+    removeEventListener('devicemotion', onTilt);
     removeEventListener('resize', resize);
     sizes.disconnect();
     audio?.close();
