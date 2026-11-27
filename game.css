@@ -2,8 +2,9 @@
    Sizes inside the stage are in cqw (its width), so everything scales with the canvas. Colours: bright blue,
    orange and white, like a cartoon poster. */
 
-html, body { margin: 0; min-height: 100%; }
-body { background: #2f8fe8; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iPhone sideways: no bigger text */
+body { background: #2f8fe8; touch-action: manipulation; }          /* no double-tap zoom */
 
 .angle-kittens {
   --ak-font: "Baloo 2", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif;
@@ -17,6 +18,10 @@ body { background: #2f8fe8; }
   place-items: center;
   align-content: center;
   overflow: hidden;
+  box-sizing: border-box;
+  /* the iPhone's rounded corners and the Dynamic Island: the game stays inside the safe area */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-touch-callout: none;
   font-family: var(--ak-font);
   color: #fff;
   background:
@@ -244,6 +249,8 @@ body { background: #2f8fe8; }
   position: fixed; top: 0; left: 100vw; left: 100dvw;
   width: 100vh; width: 100dvh; height: 100vw; height: 100dvw;
   transform-origin: 0 0; transform: rotate(90deg);
+  /* turned: the root's left edge is the screen's top */
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
 }
 .ak-practice.angle-kittens { height: 100%; }
 .ak-pad { width: 22cqw; }

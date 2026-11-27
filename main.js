@@ -13,6 +13,7 @@ import {
 import { LEVELS, WORLDS } from './levels.js';
 import { startGame } from './game.js';
 
+const FRAME_OK = typeof location !== 'undefined' && (['localhost', '127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).has('frame'));
 const DEV = typeof location !== 'undefined' && (['localhost', '127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).has('dev'));
 const KITTENS = ['ginger', 'grey', 'black'];
 const PROGRESS_KEY = 'angle-kittens.progress';
@@ -555,12 +556,16 @@ export function startApp(root, platformApi) {
   function resize() {
     // always sideways: on an upright screen the whole game is turned 90°
     root.classList.toggle('ak-turned', innerHeight > innerWidth);
-    // on a computer the game sits in a phone held sideways; on a phone it takes the whole screen
-    const framed = matchMedia('(pointer: fine)').matches && Math.min(innerWidth, innerHeight) > 520;
+    // the phone frame is only for trying it on a computer (locally, or with ?frame); the published game takes the whole screen
+    const framed = (FRAME_OK) && matchMedia('(pointer: fine)').matches && Math.min(innerWidth, innerHeight) > 520;
     root.classList.toggle('ak-framed', framed);
     if (practiceOn) return;
-    const availW = (root.clientWidth || innerWidth) - (framed ? 80 : 0);
-    const availH = (root.clientHeight || innerHeight) - (framed ? 110 : 0);
+    // on an iPhone the corners and the Dynamic Island are kept free (the safe area is the root's padding)
+    const cs = getComputedStyle(root);
+    const padW = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padH = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availW = (root.clientWidth || innerWidth) - padW - (framed ? 80 : 0);
+    const availH = (root.clientHeight || innerHeight) - padH - (framed ? 110 : 0);
     // in the frame: the real size of a phone held sideways (iPhone 15: 844 × 390 points), smaller only if it does not fit
     const cssW = Math.min(framed ? PHONE_W : Infinity, availW, availH * (W / H));
     if (!(cssW > 0)) return;
