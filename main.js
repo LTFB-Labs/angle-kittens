@@ -897,7 +897,7 @@ export function startApp(root, platformApi) {
   let pull = 0;
   let aiming = false;
   /** The joystick of Follow: it appears where the finger touches; its direction is the direction of the jump. @type {{bx: number, by: number, x: number, y: number} | null} */
-  let joy = null;   // .cancel: the finger is under the flat side, letting go there does not jump
+  let joy = null;   // .sling: the knob is in the lower half, pulled back like an elastic band
   const JOY_R = 115;   // big, so a finger can steer it easily
   /** @type {any} */
   let shot = null;
@@ -969,7 +969,7 @@ export function startApp(root, platformApi) {
   function sayStep() {
     const s = step();
     const recipe = L.recipe;
-    if (recipe.mode === 'follow') say(s.ask.say, s.ask.small || (stepIndex === 0 && recipe.tutorial ? 'Слушай мен, не гледай къде са нещата! Плъзни пръст по екрана натам, накъдето да скочи, и пусни.' : ''));
+    if (recipe.mode === 'follow') say(s.ask.say, s.ask.small || (stepIndex === 0 && recipe.tutorial ? 'Слушай мен, не гледай къде са нещата! Насочи с пръст натам, накъдето да скочи, или дръпни назад като ластик, и пусни.' : ''));
     // Measure and Calculate: the words go into the answer panel at the side, so nothing covers the protractor or the figure
     else if (recipe.mode === 'measure') note(recipe.note && stepIndex === 0 ? 'Бележка от хлапето: „Намери ме под този ъгъл!“' : 'Довлачи транспортира върху котето и прочети къде минава линията.', recipe.note ? 'Измери червената линия.' : s.ask.small || '');
     else note(s.ask.say, '');
@@ -1328,12 +1328,11 @@ export function startApp(root, platformApi) {
       const crouch = aiming || pull > 0 ? Math.min(0.5, pull / 120) : 0;
       kitten(g, K.x, K.y - 20, look, { mood: state === 'hit' || state === 'won' ? 'happy' : 'calm', squash: crouch, flip: L.recipe.mode === 'follow' ? aim > 90 : !s?.forward });
     }
-    if (L.recipe.mode === 'follow' && state === 'aim' && (aiming || pull > 0) && !joy?.cancel) {
+    if (L.recipe.mode === 'follow' && state === 'aim' && (aiming || pull > 0)) {
       angleArc(g, K.x, K.y, aim);   // the arc only, no number: the child judges the angle by eye
     }
     if (joy && state === 'aim') {
-      drawJoy(g, joy.bx, joy.by, joy.x, joy.y, joy.cancel ? 0.45 : 1);
-      if (joy.cancel) popText(g, 'Без скок', joy.bx, joy.by + 60, 24, 1);
+      drawJoy(g, joy.bx, joy.by, joy.x, joy.y, 1);
     }
     if (L.recipe.mode === 'measure' && (state === 'aim' || state === 'intro')) { drawVertex(g, step()); drawProtractor(g, protractor.x, protractor.y, protractor.R, true); }
     if (showPullHint && state === 'aim' && !aiming) drawPullHint(g, t);
@@ -1550,28 +1549,46 @@ export function startApp(root, platformApi) {
     g.restore();
   }
 
-  /** The joystick: a half circle where the finger went down and the knob where it is now. */
+  /**
+   * The joystick where the finger went down and the knob where it is now. The upper half points the jump; the line
+   * across is the ground; in the lower half an elastic band runs from both ends of that line to the knob.
+   */
   function drawJoy(g, bx, by, x, y, alpha) {
     g.save();
     g.globalAlpha = alpha;
-    // a half circle, like a protractor: the flat side is the ground, every direction of a jump is above it
-    g.fillStyle = 'rgba(255,255,255,.28)'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3; g.lineJoin = 'round';
-    g.beginPath(); g.arc(bx, by, JOY_R, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 6; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(bx, by); g.lineTo(x, y); g.stroke();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.fillStyle = 'rgba(255,255,255,.28)'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3;
+    g.beginPath(); g.arc(bx, by, JOY_R, 0, Math.PI * 2); g.fill(); g.stroke();
+    // the lower half a little darker: the place to pull back
+    g.fillStyle = 'rgba(20,60,130,.18)';
+    g.beginPath(); g.arc(bx, by, JOY_R, 0, Math.PI); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2.5; g.setLineDash([8, 7]);
+    g.beginPath(); g.moveTo(bx - JOY_R, by); g.lineTo(bx + JOY_R, by); g.stroke();
+    g.setLineDash([]);
+    if (y > by + 4) {
+      // pulled back: an elastic band
+      for (const [color, width] of [[String(INK), 7], ['#ff6b4a', 4]]) {
+        g.strokeStyle = color; g.lineWidth = width;
+        g.beginPath(); g.moveTo(bx - JOY_R, by); g.lineTo(x, y); g.lineTo(bx + JOY_R, by); g.stroke();
+      }
+    } else {
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(bx, by); g.lineTo(x, y); g.stroke();
+    }
     g.fillStyle = '#ffd23f'; g.strokeStyle = String(INK); g.lineWidth = 3;
     g.beginPath(); g.arc(x, y, 36, 0, Math.PI * 2); g.fill(); g.stroke();
     g.restore();
   }
 
-  /** The first levels: a faint joystick pushed up and forward, again and again, until the child touches the screen. */
+  /** The first levels: a faint joystick, pushed up toward the jump and then pulled back like an elastic band, until the child touches the screen. */
   function drawPullHint(g, t) {
-    const bx = W / 2, by = H - 50;
+    const bx = W / 2, by = H - 135;
+    const back = Math.floor(t / 2) % 2 === 1;
     const u = (t % 2) / 2;
-    const push = Math.sin(Math.min(1, u * 1.6) * Math.PI / 2);
+    const push = Math.sin(Math.min(1, u * 1.6) * Math.PI / 2) * (back ? -1 : 1);
     const a = rad(step()?.forward === false ? 130 : 50);
     drawJoy(g, bx, by, bx + Math.cos(a) * JOY_R * push, by - Math.sin(a) * JOY_R * push, 0.6);
-    popText(g, 'Плъзни пръст натам, накъдето да скочи котето, и пусни!', W / 2, by - JOY_R - 34, 24, 1);
+    popText(g, back ? 'или го дръпни назад като ластик и пусни!' : 'Насочи джойстика натам, накъдето да скочи котето…', W / 2, by - JOY_R - 30, 24, 1);
   }
 
   function drawLockScene(g, t) {
@@ -1717,16 +1734,19 @@ export function startApp(root, platformApi) {
     }
     return { x: ((event.clientX - box.left) / box.width) * W - shift(), y: ((event.clientY - box.top) / box.height) * H };
   };
-  /** The stick pushed toward p: its direction is the angle of the jump (up and forward is acute), from the ground. */
+  /**
+   * The stick moved toward p. In the upper half it points where the kitten jumps (up and forward is acute);
+   * in the lower half it is pulled back like an elastic band and the kitten jumps the other way.
+   */
   function aimJoy(p) {
-    joy.cancel = p.y - joy.by > 22;   // under the flat side: letting go there cancels the jump
-    let dx = p.x - joy.bx, dy = Math.max(0, joy.by - p.y);   // a half circle: the knob never goes under the flat side
+    let dx = p.x - joy.bx, dy = joy.by - p.y;
     const d = Math.hypot(dx, dy);
     if (d > JOY_R) { dx *= JOY_R / d; dy *= JOY_R / d; }
     joy.x = joy.bx + dx; joy.y = joy.by - dy;
+    joy.sling = dy < -4;
     pull = Math.min(90, (Math.min(d, JOY_R) / JOY_R) * 90);
     if (d < 6) return;
-    let a = (Math.atan2(dy, dx) * 180) / Math.PI;
+    let a = joy.sling ? (Math.atan2(-dy, -dx) * 180) / Math.PI : (Math.atan2(Math.max(0, dy), dx) * 180) / Math.PI;
     a = clamp(a, 5, 175);
     if (step()?.ask.kind && Math.abs(a - 90) < 4) a = 90;
     if (Math.round(a) !== Math.round(aim)) sound('click');
@@ -1768,10 +1788,9 @@ export function startApp(root, platformApi) {
     if (!aiming) return;
     aiming = false;
     if (joy) aimJoy(toGame(event));
-    const cancelled = !!joy?.cancel;
     joy = null;
-    // let go with the stick pushed out: the kitten jumps; back in the middle or under the flat side: nothing happens
-    if (pull > 18 && !cancelled) jump(Math.round(aim));
+    // let go with the stick pushed or pulled out: the kitten jumps; back in the middle: nothing happens
+    if (pull > 18) jump(Math.round(aim));
     else pull = 0;
   });
   canvas.addEventListener('pointercancel', () => { aiming = false; joy = null; pull = 0; protractor.drag = false; });

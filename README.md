@@ -4,4 +4,4 @@
 
 **Играй:** https://levacademy.aleksandrenko.com/angle-kittens/ (в LevAcademy: https://levacademy.aleksandrenko.com/app/#/angle-kittens)
 
-Това репо е само публикуваното копие. Кодът се пише в частното репо LTFB (`projects/lev-academy/games/angle-kittens`) и се качва тук със скрипта `publish.sh`. Последно публикуване: LTFB 741b74d.
+Това репо е само публикуваното копие. Кодът се пише в частното репо LTFB (`projects/lev-academy/games/angle-kittens`) и се качва тук със скрипта `publish.sh`. Последно публикуване: LTFB fa58733.
