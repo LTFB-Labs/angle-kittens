@@ -14,6 +14,8 @@ import { LEVELS, WORLDS } from './levels.js';
 import { startGame } from './game.js';
 
 const FRAME_OK = typeof location !== 'undefined' && (['localhost', '127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).has('frame'));
+/** While the game is being tested: ◀ ▶ to the previous and the next level, also on the published site. */
+const LEVEL_BUTTONS = true;
 const DEV = typeof location !== 'undefined' && (['localhost', '127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).has('dev'));
 const KITTENS = ['ginger', 'grey', 'black'];
 const PROGRESS_KEY = 'angle-kittens.progress';
@@ -528,7 +530,7 @@ export function startApp(root, platformApi) {
         <div class="ak-pill ak-goal" data-stars hidden></div>
       </div>
       <div class="ak-buttons" data-buttons hidden>
-        ${DEV ? '<button type="button" class="ak-round ak-dev" data-act="prev" title="Предишно ниво (dev)">◀</button><button type="button" class="ak-round ak-dev" data-act="next" title="Следващо ниво (dev)">▶</button>' : ''}
+        ${LEVEL_BUTTONS ? '<button type="button" class="ak-round ak-dev" data-act="prev" title="Предишно ниво (dev)">◀</button><button type="button" class="ak-round ak-dev" data-act="next" title="Следващо ниво (dev)">▶</button>' : ''}
         <button type="button" class="ak-round" data-act="restart" title="Отначало" aria-label="Отначало">↻</button>
         <button type="button" class="ak-round" data-act="map" title="Картата" aria-label="Картата">⌂</button>
       </div>
