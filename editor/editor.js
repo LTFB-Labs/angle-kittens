@@ -92,7 +92,7 @@ let readOnly = false;
 async function api(method, path, body, type = 'application/json') {
   if (readOnly) {
     if (method !== 'GET') throw new Error('тук само се разглежда и играе, промените не се записват');
-    const file = path === 'scenes' ? 'scenes.json' : path === 'library' ? 'library.json' : path.replace(/^scenes\//, '') + '.json';
+    const file = path === 'scenes' || path === 'library' || path === 'levels' ? path + '.json' : path.replace(/^scenes\//, '') + '.json';
     const res = await fetch(DATA + file);
     if (!res.ok) throw new Error(`${file}: ${res.status}`);
     return res.json();
@@ -114,12 +114,45 @@ function saveLibrary() {
   }, 300);
 }
 
+// the order the levels are played in (scene ids), kept in scenes/levels.json: "Следващо ниво" after "Браво!" goes along it
+/** @type {string[]} */
+let levelOrder = [];
+/** The levels in order (only scenes that are there). */
+const levels = () => levelOrder.filter((id) => sceneList.some((s) => s.id === id));
+function saveLevels() {
+  levelOrder = levels();
+  api('PUT', 'levels', { order: levelOrder }).catch((e) => flash('Редът на нивата не се запази: ' + e.message, true));
+  renderSceneList();
+  renderPanel();
+}
+/** A scene saved for the first time goes to the end of the order. */
+function addToLevels(id) { if (!levelOrder.includes(id)) { levelOrder.push(id); saveLevels(); } }
+/** Moves the open level in the order: ±1 a place, ±Infinity to the start or the end; null takes it out. */
+function moveLevel(dir) {
+  const list = levels().filter((id) => id !== scene.id);
+  if (dir !== null) {
+    const i = levels().indexOf(scene.id);
+    list.splice(clamp(i < 0 ? list.length : i + dir, 0, list.length), 0, scene.id);
+  }
+  levelOrder = list;
+  saveLevels();
+}
+async function nextLevel() {
+  const next = levels()[levels().indexOf(scene.id) + 1];
+  if (!next) return;
+  stopPlay();
+  await openScene(next);
+  if (scene.id === next) startPlay();
+}
+
 async function saveScene() {
-  if (!scene.id) scene.id = uniqueId(slug(scene.name) || 'scene', [...sceneList.map((s) => s.id), 'library']);   // library.json is not a scene
+  const isNew = !scene.id || !sceneList.some((s) => s.id === scene.id);
+  if (!scene.id) scene.id = uniqueId(slug(scene.name) || 'scene', [...sceneList.map((s) => s.id), 'library', 'levels']);   // not a scene file
   try {
     await api('PUT', 'scenes/' + scene.id, scene);
     dirty = false;
     sceneList = await api('GET', 'scenes');
+    if (isNew) addToLevels(scene.id);
     renderSceneList();
     try { localStorage.setItem('ak-editor-scene', scene.id); } catch { /* fine */ }
     flash('Сцената е запазена');
@@ -263,9 +296,10 @@ async function importLevel(file) {
   }
   if (added) saveLibrary();
   // always a new scene, never over one that is there
-  const id = uniqueId(slug(level.name) || 'scene', [...sceneList.map((s) => s.id), 'library']);
+  const id = uniqueId(slug(level.name) || 'scene', [...sceneList.map((s) => s.id), 'library', 'levels']);
   await api('PUT', 'scenes/' + id, { ...level, id });
   sceneList = await api('GET', 'scenes');
+  addToLevels(id);
   dirty = false;
   await openScene(id);
   flash(`Отворено: „${level.name}“` + (added ? ` (${added} нови в библиотеката)` : ''));
@@ -446,7 +480,13 @@ function renderMenu() {
     entry('git-branch', 'Събития…', () => openFlowEditor()),
     h('div', { class: 'menu-sep' }),
     h('div', { class: 'menu-title' }, 'Отвори'),
-    ...(sceneList.length ? sceneList.map((sc) => entry('chevron-right', sc.name, () => openScene(sc.id), { cls: sc.id === scene.id ? 'on' : '' })) : [h('div', { class: 'menu-title' }, '(няма запазени сцени)')]),
+    // the levels in their order, numbered, then the scenes that are not in it
+    ...(sceneList.length
+      ? [...levels(), ...sceneList.map((s) => s.id).filter((id) => !levels().includes(id))].map((id) => {
+        const n = levels().indexOf(id);
+        return entry('chevron-right', (n < 0 ? '' : `${n + 1}. `) + sceneList.find((s) => s.id === id)?.name, () => openScene(id), { cls: id === scene.id ? 'on' : '' });
+      })
+      : [h('div', { class: 'menu-title' }, '(няма запазени сцени)')]),
     h('div', { class: 'menu-sep' }),
     entry('box', 'Нов предмет (PNG)…', () => pickFiles('item')),
     entry('image', 'Нов фон (PNG)…', () => pickFiles('background')),
@@ -667,8 +707,32 @@ function scenePanel(box) {
         field('горе', s.edges.top, (v) => change('edges', () => { s.edges.top = v; }), { kind: 'check' }))),
     field('Размер на котето', s.kitten.size, (v) => change('kitten-size', () => { s.kitten.size = v; }), { kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
     h('hr'),
+    levelSection(),
+    h('hr'),
     h('p', { class: 'hint' }, `${s.placed.length} предмета, ${s.solids.length} твърди линии и форми.`),
   );
+}
+/** Where this level is in the order of the levels, buttons to move it, and the whole order (a click opens a level). */
+function levelSection() {
+  const list = levels();
+  const i = list.indexOf(scene.id);
+  const n = list.length;
+  const saved = sceneList.some((x) => x.id === scene.id);
+  const btn = (name, tip, dir, off) => h('button', { type: 'button', class: 'icon-only', title: tip, disabled: off, onclick: () => moveLevel(dir) }, icon(name));
+  return h('div', { class: 'levels' },
+    h('div', { class: 'field layer' },
+      h('span', {}, 'Ред на нивата', h('b', {}, i < 0 ? 'не е в реда' : `ниво ${i + 1} от ${n}`)),
+      !saved ? h('p', { class: 'hint' }, 'Запази сцената: тогава влиза в края на реда.')
+        : i < 0 ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => moveLevel(Infinity) }, 'Добави в края'))
+          : h('div', { class: 'row' },
+            btn('arrow-up-to-line', 'Най-напред', -Infinity, i === 0),
+            btn('arrow-up', 'По-напред', -1, i === 0),
+            btn('arrow-down', 'По-назад', 1, i === n - 1),
+            btn('arrow-down-to-line', 'Най-накрая', Infinity, i === n - 1),
+            h('button', { type: 'button', title: 'Махни я от реда (сцената остава)', onclick: () => moveLevel(null) }, 'Махни'))),
+    n ? h('ol', { class: 'level-list' }, ...list.map((id) => h('li', { class: id === scene.id ? 'on' : '' },
+      h('button', { type: 'button', class: 'link', onclick: () => id !== scene.id && openScene(id) }, sceneList.find((x) => x.id === id)?.name)))) : null,
+    h('p', { class: 'hint' }, 'След „Браво!“ бутонът „Следващо ниво“ отваря и пуска следващото по този ред.'));
 }
 
 function placedPanel(p) {
@@ -1507,6 +1571,7 @@ async function deleteScene() {
   if (!confirm(`Да изтрия ли сцената „${scene.name}“? Това не може да се върне.`)) return;
   await api('DELETE', 'scenes/' + scene.id);
   sceneList = await api('GET', 'scenes');
+  if (levelOrder.includes(scene.id)) saveLevels();      // levels() leaves the deleted one out
   dirty = false;
   if (sceneList.length) await openScene(sceneList[0].id); else newScene();
 }
@@ -2089,6 +2154,10 @@ function showDone() {
   const won = sim.kitten.won.size;
   $('[data-done-stars]').textContent = '★'.repeat(won) + '☆'.repeat(Math.max(0, total - won));
   $('[data-done-bonus]').textContent = sim.bonuses ? `◆ ${sim.kitten.bonus.size} от ${sim.bonuses} бонуса` : '';
+  const next = levels()[levels().indexOf(scene.id) + 1];
+  const nextBtn = $('[data-act=next]');
+  nextBtn.hidden = !next;
+  if (next) nextBtn.title = sceneList.find((s) => s.id === next)?.name || '';
   $('[data-done]').hidden = false;
 }
 function clampCam() {
@@ -3397,6 +3466,7 @@ const ACTS = {
   stop: stopPlay,
   restart: () => restartKitten(),
   keep: () => { $('[data-done]').hidden = true; },
+  next: nextLevel,
   save: saveScene,
   'new-scene': () => newScene(false),
   'copy-scene': () => newScene(true),
@@ -3504,6 +3574,8 @@ function renderAll() {
     library.characters ||= [];
     library.overlayItems ||= [];
     sceneList = await api('GET', 'scenes');
+    levelOrder = (await api('GET', 'levels').catch(() => ({}))).order || [];
+    if (!levelOrder.length) levelOrder = sceneList.map((s) => s.id);   // no order yet: the scenes as they are listed
   } catch (e) {
     flash('Няма връзка със сървъра: пусни python3 editor/server.py', true);
   }

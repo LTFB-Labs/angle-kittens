@@ -122,6 +122,12 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .pal.pic { padding: 6px; min-width: 0; }
 .field.layer .row { margin-top: 2px; }
 .field.layer .row button { width: 36px; height: 32px; padding: 0; }
+.field.layer .row button:not(.icon-only) { width: auto; padding: 0 12px; }
+/* the order of the levels in the scene settings: a numbered list, a click opens a level */
+.level-list { margin: 8px 0 4px; padding-left: 24px; display: grid; gap: 2px; color: var(--muted); }
+.level-list button { background: none; border: 0; padding: 2px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.level-list button:hover { color: var(--accent); }
+.level-list li.on button { color: var(--accent); font-weight: 700; cursor: default; }
 .pal.pic img { height: 58px; }
 .pal.add { align-items: center; justify-content: center; min-height: 72px; border: 2px dashed #d5d0ff; background: #faf9ff; color: var(--accent); cursor: pointer; text-align: center; }
 .pal.add .icon { width: 22px; height: 22px; }
