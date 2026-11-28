@@ -89,6 +89,7 @@ function setCamera(next) {
 // ---------------------------------------------------------------- server
 /** The published copy (GitHub Pages) has no server: the levels are read from the files publish.sh puts there, and nothing is saved. */
 let readOnly = false;
+let playerOnly = false;   // opened by a ?play link: only the game, no way back to editing
 async function api(method, path, body, type = 'application/json') {
   if (readOnly) {
     if (method !== 'GET') throw new Error('тук само се разглежда и играе, промените не се записват');
@@ -3625,7 +3626,7 @@ window.addEventListener('keydown', (e) => {
   if (typing || space !== 'scene') return;
   if (mode === 'play') {
     if (e.key === 'r' || e.key === 'R') restartKitten();
-    else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') stopPlay();
+    else if (!playerOnly && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) stopPlay();
     else return;
     e.preventDefault();
     return;
@@ -3715,7 +3716,12 @@ function renderAll() {
   fitView();
   renderAll();
   requestAnimationFrame(loop);
-  if (link.has('play')) startPlay();
+  if (link.has('play')) {
+    playerOnly = true;
+    $('[data-app]').classList.add('player');
+    document.title = (scene.name || 'Angle Kittens') + ' · Angle Kittens';
+    startPlay();
+  }
   // for checks from the browser console
   Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene, exportLevel, importLevel } });
 })();

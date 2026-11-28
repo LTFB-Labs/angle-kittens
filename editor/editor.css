@@ -56,6 +56,15 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .app.playing .menu-wrap, .app.playing .topbar .bar-sep { display: none; }
 .topbar [data-act=restart] { display: none; }
 .app.playing .topbar [data-act=restart] { display: inline-flex; }
+/* only the game (a ?play link): the whole page, no editor bits, the restart button top right */
+.app.player { height: 100dvh; padding: 0; }
+.app.player .stage { border-radius: 0; }
+.app.player .topbar { left: auto; right: 14px; }
+.app.player .logo, .app.player [data-act=play], .app.player [data-act=stop] { display: none; }
+.turn-phone { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  .app.player .turn-phone { display: flex; position: absolute; inset: 0; z-index: 5; align-items: center; justify-content: center; padding: 24px; text-align: center; background: #fff; font-size: 20px; font-weight: 600; }
+}
 
 .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); flex: none; }
 .logo .icon { width: 22px; height: 22px; }
