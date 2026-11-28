@@ -149,6 +149,134 @@ async function uploadPng(file) {
   return path;
 }
 
+// ---------------------------------------------------------------- a level as a folder (.zip): <name>/level.json, library.json (what it uses), images/
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+/** A .zip with the files stored as they are (the PNGs are compressed already). files: [path, bytes][] */
+function zip(files) {
+  const d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const parts = [];
+  const dir = [];
+  let off = 0;
+  for (const [path, data] of files) {
+    const name = new TextEncoder().encode(path);
+    const crc = crc32(data);
+    // the fields both headers share: version 2.0, UTF-8 names, stored, time, date, crc, sizes, name length
+    const common = (v, at) => { v.setUint16(at, 20, true); v.setUint16(at + 2, 0x0800, true); v.setUint16(at + 6, time, true); v.setUint16(at + 8, date, true); v.setUint32(at + 10, crc, true); v.setUint32(at + 14, data.length, true); v.setUint32(at + 18, data.length, true); v.setUint16(at + 22, name.length, true); };
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    common(local, 4);
+    const central = new DataView(new ArrayBuffer(46));
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 20, true);
+    common(central, 6);
+    central.setUint32(42, off, true);
+    parts.push(local, name, data);
+    dir.push(central, name);
+    off += 30 + name.length + data.length;
+  }
+  const size = dir.reduce((s, x) => s + x.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+}
+/** The files in a .zip (ours, or one made by Finder, which compresses): path → bytes. */
+async function unzip(buf) {
+  const v = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  let e = buf.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('това не е .zip');
+  const out = new Map();
+  let p = v.getUint32(e + 16, true);
+  for (let i = v.getUint16(e + 10, true); i > 0; i--) {
+    const method = v.getUint16(p + 10, true);
+    const size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true);
+    const at = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (name.endsWith('/') || name.startsWith('__MACOSX/')) continue;
+    const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+    const raw = u8.subarray(start, start + size);
+    if (method === 0) out.set(name, raw);
+    else if (method === 8) out.set(name, new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
+    else throw new Error('не мога да разкомпресирам ' + name);
+  }
+  return out;
+}
+const LIBRARY_KINDS = ['items', 'backgrounds', 'characters', 'overlayItems'];
+/** The library entries a level names (placed things, background, characters, overlays, events), only those. */
+function usedLibrary(sc) {
+  const named = new Set();
+  JSON.stringify(sc, (k, v) => { if (typeof v === 'string') named.add(v); return v; });
+  return Object.fromEntries(LIBRARY_KINDS.map((kind) => [kind, (library[kind] || []).filter((x) => named.has(x.id))]));
+}
+const picturesIn = (data) => [...new Set(JSON.stringify(data).match(/images\/[^"]+?\.png/g) || [])];
+/** Downloads the level as it is now (saved or not) as a folder in a .zip, with the pictures it needs. */
+async function exportLevel() {
+  const folder = scene.id || slug(scene.name) || 'level';
+  const lib = usedLibrary(scene);
+  const text = (data) => new TextEncoder().encode(JSON.stringify(data, null, 2));
+  const files = [[`${folder}/level.json`, text(scene)], [`${folder}/library.json`, text(lib)]];
+  for (const path of picturesIn(lib)) {
+    const res = await fetch(DATA + path);
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    files.push([`${folder}/${path}`, new Uint8Array(await res.arrayBuffer())]);
+  }
+  const a = h('a', { href: URL.createObjectURL(zip(files)), download: folder + '.zip' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  flash(`Изтеглено: ${folder}.zip (${files.length - 2} картинки)`);
+}
+/** Opens a level from such a .zip as a new scene. What the library has already (the same id) stays as it is; the rest is added with its pictures. */
+async function importLevel(file) {
+  if (readOnly) throw new Error('тук нищо не се записва, отвори го в редактора на компютъра');
+  if (dirty && !confirm('Има незапазени промени в тази сцена. Да ги загубя ли?')) return;
+  const files = await unzip(await file.arrayBuffer());
+  const levelPath = [...files.keys()].find((n) => /(^|\/)level\.json$/.test(n));
+  if (!levelPath) throw new Error('в папката няма level.json');
+  const base = levelPath.slice(0, -'level.json'.length);
+  const read = (n) => JSON.parse(new TextDecoder().decode(files.get(base + n)));
+  const level = read('level.json');
+  const lib = files.has(base + 'library.json') ? read('library.json') : {};
+  const moved = new Map();                               // picture path in the folder → its path here (the server may rename it)
+  let added = 0;
+  for (const kind of LIBRARY_KINDS) {
+    for (const x of lib[kind] || []) {
+      if ((library[kind] ||= []).some((y) => y.id === x.id)) continue;
+      for (const path of picturesIn(x)) {
+        const bytes = files.get(base + path);
+        if (bytes && !moved.has(path)) moved.set(path, await uploadPng(new File([bytes], path.split('/').pop(), { type: 'image/png' })));
+      }
+      library[kind].push(JSON.parse(JSON.stringify(x).replace(/images\/[^"]+?\.png/g, (path) => moved.get(path) || path)));
+      added++;
+    }
+  }
+  if (added) saveLibrary();
+  // always a new scene, never over one that is there
+  const id = uniqueId(slug(level.name) || 'scene', [...sceneList.map((s) => s.id), 'library']);
+  await api('PUT', 'scenes/' + id, { ...level, id });
+  sceneList = await api('GET', 'scenes');
+  dirty = false;
+  await openScene(id);
+  flash(`Отворено: „${level.name}“` + (added ? ` (${added} нови в библиотеката)` : ''));
+}
+function pickLevel() {
+  const input = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true });
+  input.addEventListener('change', () => { const f = input.files?.[0]; input.remove(); if (f) importLevel(f).catch((e) => flash('Не се отвори: ' + e.message, true)); });
+  document.body.append(input);
+  input.click();
+}
+
 const TR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sht', ъ: 'a', ь: 'y', ю: 'yu', я: 'ya' };
 function slug(text) {
   return [...String(text).toLowerCase()].map((c) => TR[c] ?? c).join('').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
@@ -312,6 +440,8 @@ function renderMenu() {
     entry('plus', 'Нова сцена', () => newScene(false)),
     entry('copy', 'Копие на сцената', () => newScene(true)),
     entry('save', 'Запази', saveScene, { key: '⌘S' }),
+    entry('arrow-down-to-line', 'Изтегли като папка (.zip)', () => exportLevel().catch((e) => flash('Не се изтегли: ' + e.message, true))),
+    entry('upload', 'Отвори от папка (.zip)…', pickLevel),
     entry('clapperboard', 'Настройки на сцената', () => showTab('scene')),
     entry('git-branch', 'Събития…', () => openFlowEditor()),
     h('div', { class: 'menu-sep' }),
@@ -3386,5 +3516,5 @@ function renderAll() {
   renderAll();
   requestAnimationFrame(loop);
   // for checks from the browser console
-  Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene } });
+  Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene, exportLevel, importLevel } });
 })();
