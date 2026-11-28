@@ -32,6 +32,14 @@
         <button type="button" class="tool" data-act="restart" title="Нивото отначало (R)"><span data-icon="rotate-ccw"></span></button>
       </div>
 
+      <div class="helpbar">
+        <button type="button" class="tool" data-act="help" title="Помощ: обиколка и ръководство" aria-haspopup="menu" aria-expanded="false"><span data-icon="circle-question-mark"></span></button>
+        <div class="menu help-menu" data-help-menu role="menu" hidden>
+          <button type="button" data-act="tour"><span data-icon="map"></span>Обиколка на редактора</button>
+          <button type="button" data-act="guide"><span data-icon="book-open"></span>Ръководство</button>
+        </div>
+      </div>
+
       <div class="toolbar" role="toolbar" aria-label="Инструменти">
         <button type="button" class="tool" data-tool="select" title="Избор и местене (V)"><span data-icon="mouse-pointer-2"></span></button>
         <button type="button" class="tool" data-tool="line" title="Земя: линия през точки, може и с влачене (L)"><span data-icon="spline"></span></button>

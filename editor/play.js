@@ -62,6 +62,24 @@ function spaced(pts, min, closed) {
   return out;
 }
 
+/**
+ * How a placed thing stands: what its item says, 'static' (does not move, like furniture), 'dynamic' (falls and is pushed)
+ * or 'hang' (held at the item's nail point, swings when pushed, falls when knocked off); "pinned here" makes it static.
+ */
+export function holdOf(placed, item) {
+  if (placed.pinned) return 'static';
+  return item?.body === 'dynamic' || item?.body === 'hang' ? item.body : 'static';
+}
+/** How long a hanging thing swings after a push: `swing` 0 (stops at once) to 10 (swings on and on), 5 when not set. */
+export const SWING = 5;
+function swingDamping(swing = SWING) {
+  return 12 * (0.1 / 12) ** (swing / 10);   // 0 → 12, 5 → 1.1, 10 → 0.1
+}
+/** Where a hanging thing is held when no point was chosen: the middle of its top (picture pixels). */
+export function nailOf(item) {
+  return [Math.round(item.w / 2), Math.round(item.h * 0.1)];
+}
+
 /** How a placed item maps its picture's pixels to the scene: scale k and mirror. */
 export function itemScale(item, placed) {
   const k = (item.size / item.w) * (placed.scale || 1);
@@ -76,7 +94,8 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
   const m = (x, y) => ({ x: x / PPM, y: y / PPM });
   const world = new pl.World({ gravity: { x: 0, y: scene.gravity ?? 14 } });
   const items = new Map(library.items.map((it) => [it.id, it]));
-  const bodies = [];                    // { body, placed, item }
+  const bodies = [];                    // { body, placed, item, nail }: nail is the joint a hanging thing is held by
+  let wall = null;                      // what the nails are in
 
   // the edges of the screen, each one if the scene asks for it
   const edges = scene.edges || {};
@@ -105,16 +124,27 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     } else {
       for (const piece of convexPieces(pts)) body.createFixture(new pl.Polygon(piece.map(([x, y]) => ({ x: x / PPM, y: y / PPM }))), opt);
     }
-    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'форма' : 'земя') });
+    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'форма' : 'земя'), passBelow: !closed && s.passBelow !== false });
   }
   for (const placed of scene.placed) {
     const item = items.get(placed.item);
     if (!item) continue;
+    // a decoration (interaction off, like a clock on the wall): drawn where it is placed, but it has no shape,
+    // so the kitten and the other things pass it by, and it does not fall
+    if (placed.interactive === false) {
+      const body = world.createBody({ position: m(placed.x, placed.y), angle: rad(placed.angle || 0) });
+      body.setUserData({ kind: 'decor', id: placed.id, name: item.name });
+      bodies.push({ body, placed, item });
+      continue;
+    }
     // a bonus hangs where it is placed and the kitten passes through it, taking it
     const bonus = !!placed.bonus;
-    const dynamic = !bonus && item.body === 'dynamic' && !placed.pinned;
+    const how = holdOf(placed, item);
+    // hanging (a picture, a clock): it moves like a thing that falls, held at one point until a hard hit knocks it off
+    const hang = !bonus && how === 'hang' ? item.nail || nailOf(item) : null;
+    const dynamic = !bonus && how !== 'static';
     const def = { position: m(placed.x, placed.y), angle: rad(placed.angle || 0) };
-    const body = dynamic ? world.createDynamicBody({ ...def, angularDamping: 0.4 }) : world.createBody(def);
+    const body = dynamic ? world.createDynamicBody({ ...def, angularDamping: hang ? swingDamping(item.swing) : 0.4 }) : world.createBody(def);
     const { kx, ky } = itemScale(item, placed);
     let made = 0;
     for (const piece of piecesOf(item)) {
@@ -127,14 +157,24 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     const breakable = dynamic && !!item.breakable;
     body.setUserData(bonus
       ? { kind: 'bonus', id: placed.id, name: item.name }
-      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: item.kittenBreaks !== false });
-    bodies.push({ body, placed, item });
+      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: item.kittenBreaks !== false, passBelow: !!item.passBelow });
+    let nail = null;
+    if (hang) {
+      // the nail: the point of the picture (its pixels) where it is held, in the scene
+      const lx = (hang[0] - item.w / 2) * kx;
+      const ly = (hang[1] - item.h / 2) * ky;
+      const a = rad(placed.angle || 0);
+      const at = m(placed.x + lx * Math.cos(a) - ly * Math.sin(a), placed.y + lx * Math.sin(a) + ly * Math.cos(a));
+      nail = world.createJoint(new pl.RevoluteJoint({}, wall ||= world.createBody(), body, at));
+    }
+    bodies.push({ body, placed, item, nail });
   }
   const cat = kitten ? createKitten(pl, world, scene) : null;
   const bonuses = scene.placed.filter((p) => p.bonus && items.has(p.item)).length;
   const sim = { world, bodies, kitten: cat, shards: [], stars: starsOf(scene), bonuses, update: (/** @type {number} */ dt) => {} };
   const steps = [];
   if (breaking) steps.push(addBreaking(pl, sim, scene));
+  if (breaking) steps.push(addNails(sim, scene));
   if (cat) steps.push(addBonuses(sim));
   sim.update = (dt) => { for (const step of steps) step(dt); };
   return sim;
@@ -224,6 +264,31 @@ function addBreaking(pl, sim, scene) {
     sim.kitten?.events.push({ type: 'break', x: pos.x * PPM, y: pos.y * PPM, id: placed.id });
     if (goal) sim.kitten?.win(pos.x * PPM, pos.y * PPM, placed.id);
   }
+}
+
+/**
+ * A hanging thing comes off its nail when its pull on the nail is more than `grip` times its weight (NAIL_GRIP when not set;
+ * 0: it never comes off): hanging still it pulls with its weight; the kitten jumping into its side pulls about 10–25 times that
+ * (it swings), the kitten landing on top of it 30–70 times (it falls).
+ */
+export const NAIL_GRIP = 30;
+function addNails(sim, scene) {
+  const g = scene.gravity ?? 14;
+  let age = 0;
+  return (dt) => {
+    age += dt;
+    if (age < 0.3 || !dt) return;       // the first moment: things find their place
+    for (const e of sim.bodies) {
+      if (!e.nail) continue;
+      const pull = e.nail.getReactionForce(1 / dt).length();
+      const grip = e.item.grip ?? NAIL_GRIP;
+      if (!grip || pull <= grip * e.body.getMass() * g) continue;
+      sim.world.destroyJoint(e.nail);
+      e.nail = null;
+      const p = e.body.getPosition();
+      sim.kitten?.events.push({ type: 'fall', x: p.x * PPM, y: p.y * PPM, id: e.placed.id });
+    }
+  };
 }
 
 /** Bonuses: when the kitten touches one, it is taken (gone from the world) and counted in `kitten.bonus`. */
@@ -367,27 +432,52 @@ export function createKitten(pl, world, scene) {
   const NEXT = { crash: ['dizzy', 1.6], dizzy: ['sad', 2.2] };
   const k = {
     R, size, start, body, events: [],
-    face: 1, grounded: false, support: null, airT: 0, running: false, runDist: 0, idleT: 0,
+    face: 1, grounded: false, support: null, held: null, stillT: 0, airT: 0, running: false, runDist: 0, idleT: 0,
     emote: null, emoteT: 0, emoteAge: 0, jump: null, settle: 0, bounced: false,
     squash: 0, squashV: 0, score: 0,
     top: start.y / PPM,                 // the highest point since the kitten left the ground (metres, smaller is higher)
   };
+
+  // "jump through from below": a ground line (on by default) or a thing that asks for it lets the kitten through
+  // when it comes from underneath, so it can jump up onto it; while they overlap the contact stays off, and once
+  // the kitten is above, it stands on it like on any ground
+  const passing = new Set();
+  world.on('begin-contact', (c) => {
+    const a = c.getFixtureA().getBody();
+    const b = c.getFixtureB().getBody();
+    if (a !== body && b !== body) return;
+    if (!(a === body ? b : a).getUserData()?.passBelow) return;
+    const wm = c.getWorldManifold(null);
+    const ny = a === body ? wm?.normal.y : -wm?.normal.y;   // from the kitten towards the other: up (< 0) is from below
+    if (ny < -0.3) passing.add(c);
+  });
+  world.on('pre-solve', (c) => { if (passing.has(c)) c.setEnabled(false); });
+  world.on('end-contact', (c) => { passing.delete(c); });
 
   const setEmote = (name, seconds) => { k.emote = name; k.emoteT = seconds; k.emoteAge = 0; k.idleT = 0; };
   k.setEmote = setEmote;
 
   function readSupport() {
     k.support = null;
+    k.held = null;                      // something it touches
+    // wedged in a V between two things (fallen boxes), no one surface is under the kitten, but together they hold it up
+    let lift = 0;
+    let best = null;
+    let bestY = 0;
     for (let edge = body.getContactList(); edge; edge = edge.next) {
       const c = edge.contact;
-      if (!c.isTouching()) continue;
+      if (!c.isTouching() || passing.has(c)) continue;   // going through from below is not standing on it
       const wm = c.getWorldManifold(null);
       if (!wm) continue;
       const other = edge.other.getUserData() || {};
       if (k.jump && other.kind === 'thing' && !(other.target && k.isCurrent(other.id))) k.jump.hitThing = true;
       const ny = c.getFixtureA().getBody() === body ? wm.normal.y : -wm.normal.y;
       if (ny > 0.5 && !k.support) k.support = other;
+      if (ny > 0) lift += ny;
+      if (ny > bestY) { bestY = ny; best = other; }
+      k.held = other;
     }
+    if (!k.support && lift > 0.5) k.support = best;
     k.grounded = !!k.support;
   }
 
@@ -453,6 +543,9 @@ export function createKitten(pl, world, scene) {
     readSupport();
     const p = body.getPosition();
     const v = body.getLinearVelocity();
+    // squeezed in a narrow gap, it can hang still between two sides: resting there, it stands, so it can jump out
+    k.stillT = !k.grounded && k.held && Math.hypot(v.x, v.y) < 0.15 ? k.stillT + dt : 0;
+    if (k.stillT > 0.1) { k.support = k.held; k.grounded = true; }
     if (k.grounded) k.airT = 0; else k.airT += dt;
     if (k.jump) {
       k.jump.age += dt;

@@ -2,10 +2,10 @@
  "id": "nova-stsena-2",
  "name": "Нова сцена",
  "description": "",
- "w": 3114,
- "h": 546,
+ "w": 1711,
+ "h": 558,
  "color": "#f7f8fc",
- "background": "bg",
+ "background": "cozy-cottage-wall-with-arched-windows",
  "gravity": 14,
  "edges": {
   "left": true,
@@ -14,40 +14,18 @@
   "top": true
  },
  "kitten": {
-  "x": 113,
-  "y": 470,
+  "x": 146.3,
+  "y": 329,
   "size": 1,
   "bounce": 0.02,
   "weight": 1
  },
  "placed": [
   {
-   "id": "py3nvfl",
-   "item": "kuh-tsvetya",
-   "x": 1987.2,
-   "y": 435.1,
-   "angle": 0,
-   "scale": 1.74,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "pp4ibwn",
-   "item": "kuh-stolche",
-   "x": 2229.3,
-   "y": 438,
-   "angle": 0.1,
-   "scale": 1.41,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
    "id": "peuehn6",
    "item": "kuh-kutiya-2",
-   "x": 2508.2,
-   "y": 430.1,
+   "x": 2468.3,
+   "y": 443.3,
    "angle": 0.2,
    "scale": 1.39,
    "flip": false,
@@ -57,9 +35,9 @@
   {
    "id": "pn46hma",
    "item": "kuh-kutiya-2",
-   "x": 2595.1,
-   "y": 443.6,
-   "angle": 0,
+   "x": 2555.4,
+   "y": 456.2,
+   "angle": 0.4,
    "scale": 1,
    "flip": false,
    "pinned": false,
@@ -68,9 +46,9 @@
   {
    "id": "pr5dlig",
    "item": "kuh-kutiya-2",
-   "x": 2507.3,
-   "y": 334.1,
-   "angle": 0.2,
+   "x": 2467.1,
+   "y": 352,
+   "angle": 0,
    "scale": 1.39,
    "flip": false,
    "pinned": false,
@@ -79,9 +57,9 @@
   {
    "id": "p3uf7qe",
    "item": "kuh-kutiya-2",
-   "x": 2386,
-   "y": 443.4,
-   "angle": -0.1,
+   "x": 2346,
+   "y": 456.2,
+   "angle": 0,
    "scale": 1,
    "flip": false,
    "pinned": false,
@@ -90,9 +68,9 @@
   {
    "id": "pm9ugpq",
    "item": "kuh-burkan",
-   "x": 2401.5,
-   "y": 387.9,
-   "angle": -0.2,
+   "x": 2361.5,
+   "y": 402.8,
+   "angle": -0.3,
    "scale": 1,
    "flip": false,
    "pinned": false,
@@ -101,9 +79,9 @@
   {
    "id": "pj1ohnp",
    "item": "kuh-chasha",
-   "x": 2506,
-   "y": 218.4,
-   "angle": 5,
+   "x": 2463.5,
+   "y": 220.5,
+   "angle": -0.4,
    "scale": 1,
    "flip": false,
    "pinned": false,
@@ -112,31 +90,252 @@
   {
    "id": "po8tqha",
    "item": "kuh-butilka",
-   "x": 2556,
+   "x": 2515.9,
    "y": 200.9,
-   "angle": -0.3,
+   "angle": -0.4,
    "scale": 1.6,
    "flip": false,
    "pinned": false,
    "target": "break"
   },
   {
-   "id": "p3ujrcd",
-   "item": "kuh-zvezda",
-   "x": 1840.3,
-   "y": 104.6,
+   "id": "pn93srf",
+   "item": "kuh-kartina-ribka",
+   "x": 435.4,
+   "y": 221.4,
+   "angle": -0.4,
+   "scale": 1.36,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "bonus": false
+  },
+  {
+   "id": "p9f9ycw",
+   "item": "kuh-kartina-ribka",
+   "x": 1342.8,
+   "y": 206.5,
+   "angle": -0.4,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pdp7n8i",
+   "item": "kuh-daska-raft",
+   "x": 1043.6,
+   "y": 256.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pz52wuc",
+   "item": "kuh-raft-burkani",
+   "x": 730.6,
+   "y": 213.1,
+   "angle": 0,
+   "scale": 1.59,
+   "flip": false,
+   "pinned": true,
+   "target": false
+  },
+  {
+   "id": "p2kx2c7",
+   "item": "kuh-zakachalka",
+   "x": 778.6,
+   "y": 287.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p1m0s4u",
+   "item": "kuh-masa",
+   "x": 567.3,
+   "y": 432.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pwnfnrf",
+   "item": "kuh-shkaf",
+   "x": 121.6,
+   "y": 431,
    "angle": 0,
    "scale": 1,
    "flip": false,
    "pinned": true,
+   "target": false
+  },
+  {
+   "id": "pe8rzfn",
+   "item": "kuh-tsvetya",
+   "x": 618.9,
+   "y": 362.6,
+   "angle": 0.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6adxrw",
+   "item": "kuh-burkan",
+   "x": 572.4,
+   "y": 365.9,
+   "angle": -0.6,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "ph74v9u",
+   "item": "kuh-kana",
+   "x": 1075.7,
+   "y": 220.5,
+   "angle": 3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ps101v6",
+   "item": "kuh-chasovnik",
+   "x": 275.8,
+   "y": 187.6,
+   "angle": -0.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pjb7l6e",
+   "item": "kuh-bure-lapichka",
+   "x": 1470.4,
+   "y": 449.7,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pxexfyr",
+   "item": "kuh-kutiya-2",
+   "x": 1575.9,
+   "y": 456,
+   "angle": 0.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pm0svle",
+   "item": "kuh-kutiya-2",
+   "x": 1661.3,
+   "y": 456,
+   "angle": 0.2,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "phavygj",
+   "item": "kuh-kutiya-2",
+   "x": 1617.3,
+   "y": 390.1,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p9zq5wu",
+   "item": "perdeta-sini",
+   "x": 1603.1,
+   "y": 199.8,
+   "angle": 0,
+   "scale": 1.59,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "py1hcsi",
+   "item": "kuh-stolche",
+   "x": 245.5,
+   "y": 460.3,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3g9nbh",
+   "item": "kuh-rastenie",
+   "x": 70.2,
+   "y": 361.7,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p1rrwpe",
+   "item": "kuh-zvezda",
+   "x": 694.5,
+   "y": 163.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
    "target": false,
    "bonus": true
   },
   {
-   "id": "p63oygo",
-   "item": "kuh-kutiya-2",
-   "x": 829.3,
-   "y": 442.6,
+   "id": "pt4xnfy",
+   "item": "kuh-daska-raft",
+   "x": 1500.7,
+   "y": 391.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3l2bun",
+   "item": "kuh-chasha",
+   "x": 1290.3,
+   "y": 369,
+   "angle": 0.2,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pnhuat8",
+   "item": "kuh-chasha",
+   "x": 1351.3,
+   "y": 369.2,
    "angle": 0.1,
    "scale": 1,
    "flip": false,
@@ -144,21 +343,43 @@
    "target": false
   },
   {
-   "id": "pfyphrs",
+   "id": "p1rhb3w",
    "item": "kuh-kutiya-2",
-   "x": 931.3,
-   "y": 442.7,
-   "angle": -0.1,
+   "x": 844.8,
+   "y": 455.6,
+   "angle": 0.3,
    "scale": 1,
    "flip": false,
    "pinned": false,
    "target": false
   },
   {
-   "id": "phr1r20",
+   "id": "pv4zl8d",
    "item": "kuh-kutiya-2",
-   "x": 877,
-   "y": 373.4,
+   "x": 935.8,
+   "y": 455.7,
+   "angle": 0.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pgbrft7",
+   "item": "kuh-kutiya-2",
+   "x": 886.7,
+   "y": 389.8,
+   "angle": 0.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pcyyw65",
+   "item": "kuh-kutiya-2",
+   "x": 1008.3,
+   "y": 455.5,
    "angle": 0.1,
    "scale": 1,
    "flip": false,
@@ -166,34 +387,45 @@
    "target": false
   },
   {
-   "id": "pbmtt8t",
+   "id": "pldf9wo",
    "item": "kuh-kutiya-2",
-   "x": 878.9,
-   "y": 304.2,
-   "angle": 0.1,
+   "x": 971.9,
+   "y": 389.8,
+   "angle": 0,
    "scale": 1,
    "flip": false,
    "pinned": false,
    "target": false
   },
   {
-   "id": "p4kp5v7",
+   "id": "p60zktq",
    "item": "kuh-kutiya-2",
-   "x": 877,
-   "y": 235,
-   "angle": 0.1,
+   "x": 938.8,
+   "y": 323.9,
+   "angle": 0,
    "scale": 1,
    "flip": false,
    "pinned": false,
    "target": false
   },
   {
-   "id": "pvkrdb9",
-   "item": "kuh-visyashto-rastenie",
-   "x": 869.7,
-   "y": 165.9,
-   "angle": -0.1,
+   "id": "pnw1h0r",
+   "item": "kuh-shkaf",
+   "x": 1319.9,
+   "y": 434.7,
+   "angle": 0,
    "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pyfdqyx",
+   "item": "kuh-butilka",
+   "x": 1458.4,
+   "y": 333,
+   "angle": -0.2,
+   "scale": 1.53,
    "flip": false,
    "pinned": false,
    "target": false
@@ -201,47 +433,20 @@
  ],
  "solids": [
   {
-   "id": "s8l0isw",
-   "kind": "line",
-   "name": "",
-   "points": [
-    [
-     -25,
-     503.1
-    ],
-    [
-     -0.10000000000000142,
-     440.9
-    ],
-    [
-     -3.1000000000000014,
-     -5.6
-    ],
-    [
-     -3.8000000000000007,
-     2.5
-    ]
-   ],
-   "smooth": false,
-   "friction": 0.8,
-   "bounce": 0,
-   "target": false
-  },
-  {
    "id": "sfz2z2b",
    "kind": "line",
    "name": "",
    "points": [
     [
-     3119.4,
+     3079.4,
      9.4
     ],
     [
-     3119,
+     3079,
      447.8
     ],
     [
-     3134.2,
+     3094.2,
      495.9
     ]
    ],
@@ -256,12 +461,12 @@
    "name": "",
    "points": [
     [
-     -5.899999999999999,
-     477.5
+     -45.9,
+     489
     ],
     [
-     3121.2,
-     478.9
+     3081.2,
+     490.4
     ]
    ],
    "smooth": false,
@@ -275,11 +480,11 @@
    "name": "",
    "points": [
     [
-     2462.7,
+     2422.7,
      247.1
     ],
     [
-     2642.1,
+     2602.1,
      246
     ]
    ],
@@ -294,12 +499,31 @@
    "name": "",
    "points": [
     [
-     2640.3,
+     2600.3,
      150.6
     ],
     [
-     2824.9,
+     2784.9,
      151.1
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "sriu0j9",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     29.9,
+     279.8
+    ],
+    [
+     187.9,
+     278.9
     ]
    ],
    "smooth": false,
@@ -309,5 +533,9 @@
   }
  ],
  "characters": [],
- "overlays": []
+ "overlays": [],
+ "camera": {
+  "x": 1.1000000000000014,
+  "y": 14.3
+ }
 }

@@ -4,9 +4,10 @@
 
 import * as pl from './vendor/planck.mjs';
 import { outlineFromAlpha, pointInPolygon, simplifyLine, convexPieces, selfIntersects } from './shapes.js';
-import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints } from './play.js';
+import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, holdOf, nailOf, NAIL_GRIP, SWING } from './play.js';
 import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, newFlow, hasDone, sayTime, createRunner } from './flow.js';
+import { GUIDE, TOUR } from './help.js';
 
 const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js)
 const DATA = '../scenes/';
@@ -639,8 +640,8 @@ function h(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== '') el.append(kid);
   return el;
 }
-/** A labelled field. kind: text, area, number, range, check, select. */
-function field(label, value, onInput, { kind = 'number', min, max, step, options, suffix = '' } = {}) {
+/** A labelled field. kind: text, area, number, range, check, select; tip: what it means, shown when the label is pointed at. */
+function field(label, value, onInput, { kind = 'number', min, max, step, options, suffix = '', tip = '' } = {}) {
   if (kind === 'check') {
     const box = h('input', { type: 'checkbox' });
     box.checked = !!value;
@@ -663,7 +664,7 @@ function field(label, value, onInput, { kind = 'number', min, max, step, options
     if (kind === 'range') out.textContent = `${v}${suffix}`;
     onInput(v);
   });
-  return h('div', { class: 'field' }, h('span', {}, label, out), input);
+  return h('div', { class: 'field' }, h('span', tip ? { 'data-tip': tip } : {}, tip ? h('span', {}, label, h('i', { class: 'tip-mark' }, '?')) : label, out), input);
 }
 
 const inspector = $('[data-inspector]');
@@ -699,15 +700,18 @@ function scenePanel(box) {
     ...backgroundSection(),
     field('Цвят зад фона', s.color, (v) => change('color', () => { s.color = v; }), { kind: 'text' }),
     h('hr'),
-    field('Гравитация', s.gravity, (v) => change('gravity', () => { s.gravity = v; }), { kind: 'range', min: 2, max: 30, step: 0.5, suffix: ' m/s²' }),
+    h('h4', {}, 'Физика'),
+    field('Гравитация', s.gravity, (v) => change('gravity', () => { s.gravity = v; }), { tip: 'Колко силно пада всичко в тази сцена. 14 е обичайното; по-малко: всичко пада бавно и котето скача по-високо; повече: всичко пада тежко и бързо.', kind: 'range', min: 2, max: 30, step: 0.5, suffix: ' m/s²' }),
     h('div', { class: 'field' }, h('span', {}, 'Твърди краища на сцената'),
-      h('div', { class: 'checks' },
+      h('div', { class: 'checks two' },
         field('ляво', s.edges.left, (v) => change('edges', () => { s.edges.left = v; }), { kind: 'check' }),
         field('дясно', s.edges.right, (v) => change('edges', () => { s.edges.right = v; }), { kind: 'check' }),
         field('долу', s.edges.bottom, (v) => change('edges', () => { s.edges.bottom = v; }), { kind: 'check' }),
         field('горе', s.edges.top, (v) => change('edges', () => { s.edges.top = v; }), { kind: 'check' }))),
-    field('Сила на скока', s.jumpSpeed ?? 9, (v) => change('jump-speed', () => { s.jumpSpeed = v; }), { kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
-    field('Размер на котето', s.kitten.size, (v) => change('kitten-size', () => { s.kitten.size = v; }), { kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
+    h('hr'),
+    h('h4', {}, 'Котето'),
+    field('Сила на скока', s.jumpSpeed ?? 9, (v) => change('jump-speed', () => { s.jumpSpeed = v; }), { tip: 'С каква скорост тръгва котето при скок: по-голяма, скача по-високо и по-далеч. 9 е обичайното.', kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
+    field('Размер на котето', s.kitten.size, (v) => change('kitten-size', () => { s.kitten.size = v; }), { tip: 'Колко голямо е котето в тази сцена: 1 е обичайният размер.', kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
     h('hr'),
     levelSection(),
     h('hr'),
@@ -746,20 +750,30 @@ function placedPanel(p) {
     h('div', { class: 'pair' },
       field('X', round(p.x), (v) => change('x' + p.id, () => { p.x = v; })),
       field('Y', round(p.y), (v) => change('y' + p.id, () => { p.y = v; }))),
-    field('Ъгъл', round(p.angle), (v) => change('a' + p.id, () => { p.angle = v; }), { kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
-    field('Размер', p.scale, (v) => change('s' + p.id, () => { p.scale = v; }), { kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
+    field('Ъгъл', round(p.angle), (v) => change('a' + p.id, () => { p.angle = v; }), { tip: 'Завъртане на предмета в градуси: 0 е както е нарисуван.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
+    field('Размер', p.scale, (v) => change('s' + p.id, () => { p.scale = v; }), { tip: 'Колко голям е този предмет спрямо ширината му в предмета („Ширина в сцената“): 1 е същият.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
     h('div', { class: 'checks' },
+      field('взаимодейства', p.interactive !== false, (v) => {
+        // off: only a decoration, so it cannot be a goal or a bonus either
+        change('int' + p.id, () => { if (v) delete p.interactive; else Object.assign(p, { interactive: false, target: false, bonus: false }); });
+        renderPanel();
+      }, { kind: 'check' }),
       field('огледално', p.flip, (v) => change('f' + p.id, () => { p.flip = v; }), { kind: 'check' }),
-      field('закован тук', p.pinned, (v) => change('pin' + p.id, () => { p.pinned = v; }), { kind: 'check' }),
-      field('бонус', !!p.bonus, (v) => { change('bonus' + p.id, () => { p.bonus = v; if (v) p.target = false; }); renderPanel(); }, { kind: 'check' }),
+      ...(p.interactive === false ? [] : [
+        field('закован тук', p.pinned, (v) => change('pin' + p.id, () => { p.pinned = v; }), { kind: 'check' }),
+        field('бонус', !!p.bonus, (v) => { change('bonus' + p.id, () => { p.bonus = v; if (v) p.target = false; }); renderPanel(); }, { kind: 'check' })]),
       field('скрит в началото', !!p.hidden, (v) => change('hid' + p.id, () => { p.hidden = v; }), { kind: 'check' })),
-    ...(p.bonus ? [h('p', { class: 'hint' }, 'Бонус: виси във въздуха, котето минава през него и го взима. Не пада и не бута нищо.')] : [
+    ...(p.interactive === false ? [h('p', { class: 'hint' }, 'Само украса: котето и другите предмети минават през него, не пада и не е цел.')] : p.bonus ? [h('p', { class: 'hint' }, 'Бонус: виси във въздуха, котето минава през него и го взима. Не пада и не бута нищо.')] : [
     field('Цел за котето', targetKind(p.target) || '', (v) => { change('t' + p.id, () => { p.target = v || false; }); renderPanel(); },
       { kind: 'select', options: [['', 'не е цел'], ['touch', 'докосване: котето каца на него'], ['break', 'счупване: предметът трябва да се счупи']] }),
-    ...(targetKind(p.target) === 'break' && !(item?.breakable && item.body === 'dynamic' && !p.pinned)
-      ? [h('p', { class: 'hint warn' }, 'Този предмет не може да се счупи: в предмета включи „Чупи се“ и „Пада и се бута“, а тук махни „закован тук“.')]
+    ...(targetKind(p.target) === 'break' && !(item?.breakable && holdOf(p, item) !== 'static')
+      ? [h('p', { class: 'hint warn' }, 'Този предмет не може да се счупи: в предмета включи „Чупи се“, а тук „Как стои“ да не е „неподвижен“.')]
       : [])]),
-    h('p', { class: 'hint' }, item?.body === 'dynamic' ? 'Пада и се бута; „закован тук“ го държи на място само в тази сцена.' : 'Неподвижен предмет.'),
+    ...(p.interactive === false ? [] : [h('p', { class: 'hint' }, {
+      static: p.pinned ? 'Закован тук: не мърда в тази сцена.' : 'Неподвижен предмет.',
+      dynamic: 'Пада и се бута; „закован тук“ го държи на място само в тази сцена.',
+      hang: 'Виси на пирона си (точката се избира в предмета, двоен клик): люлее се, когато го бутнат, силен удар го сваля. „Закован тук“ го държи неподвижен.',
+    }[holdOf(p, item)])]),
     layerRow('placed', p),
     h('div', { class: 'row' },
       h('button', { type: 'button', onclick: duplicate }, 'Копие'),
@@ -774,9 +788,11 @@ function solidPanel(s) {
     field('Име', s.name || '', (v) => change('n' + s.id, () => { s.name = v; }), { kind: 'text' }),
     h('div', { class: 'checks' },
       field('гладка (вълни)', s.smooth, (v) => change('sm' + s.id, () => { s.smooth = v; }), { kind: 'check' }),
-      field('цел за котето', s.target, (v) => change('t' + s.id, () => { s.target = v; }), { kind: 'check' })),
-    field('Триене', s.friction, (v) => change('fr' + s.id, () => { s.friction = v; }), { kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Отскок', s.bounce, (v) => change('b' + s.id, () => { s.bounce = v; }), { kind: 'range', min: 0, max: 1, step: 0.05 }),
+      field('цел за котето', s.target, (v) => change('t' + s.id, () => { s.target = v; }), { kind: 'check' }),
+      ...(closed ? [] : [field('котето скача през нея отдолу', s.passBelow !== false, (v) => change('pb' + s.id, () => { if (v) delete s.passBelow; else s.passBelow = false; }), { kind: 'check' })])),
+    ...(closed ? [] : [h('p', { class: 'hint' }, 'Включено: котето минава през линията, като скача отдолу, и стъпва отгоре ѝ. Отгоре е твърда земя. Предметите не минават през нея.')]),
+    field('Триене', s.friction, (v) => change('fr' + s.id, () => { s.friction = v; }), { tip: 'Колко хлъзгава е тази земя: 0 е като лед и всичко се плъзга, 1 е грапава и всичко спира.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Отскок', s.bounce, (v) => change('b' + s.id, () => { s.bounce = v; }), { tip: 'Колко отскача падналото върху тази земя: 0 не отскача, 1 подскача почти до същата височина.', kind: 'range', min: 0, max: 1, step: 0.05 }),
     h('p', { class: 'hint' }, `${s.points.length} точки. Влачи точка, за да я местиш; двоен клик върху линията добавя точка; десен клик (или Alt + клик) върху точка я маха. Влачи линията, за да местиш цялата.`),
     h('div', { class: 'row' },
       h('button', { type: 'button', onclick: duplicate }, 'Копие'),
@@ -791,9 +807,9 @@ function kittenPanel() {
     h('div', { class: 'pair' },
       field('X', round(k.x), (v) => change('kx', () => { k.x = v; })),
       field('Y', round(k.y), (v) => change('ky', () => { k.y = v; }))),
-    field('Размер', k.size, (v) => change('kitten-size', () => { k.size = v; }), { kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
-    field('Отскок', k.bounce, (v) => change('kitten-bounce', () => { k.bounce = v; }), { kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Тежест', k.weight, (v) => change('kitten-weight', () => { k.weight = v; }), { kind: 'range', min: 0.2, max: 5, step: 0.1, suffix: '×' }),
+    field('Размер', k.size, (v) => change('kitten-size', () => { k.size = v; }), { tip: 'Колко голямо е котето в тази сцена: 1 е обичайният размер.', kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
+    field('Отскок', k.bounce, (v) => change('kitten-bounce', () => { k.bounce = v; }), { tip: 'Колко подскача котето, като кацне: 0 каца меко, 1 подскача като топка.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Тежест', k.weight, (v) => change('kitten-weight', () => { k.weight = v; }), { tip: 'Колко силно котето натиска предметите, върху които каца: 1 е обичайното, повече бута и чупи по-лесно. Скокът не зависи от нея.', kind: 'range', min: 0.2, max: 5, step: 0.1, suffix: '×' }),
     h('p', { class: 'hint' }, 'Оттук започва котето, когато се играе. Камерата тръгва от него. Отскок: колко отскача при кацане. Тежест: колко силно бута предметите, на които скочи.'),
   );
 }
@@ -948,7 +964,7 @@ function actorPanel(a) {
     h('div', { class: 'pair' },
       field('X', round(a.x), (v) => change('ax' + a.id, () => { a.x = v; })),
       field('Y', round(a.y), (v) => change('ay' + a.id, () => { a.y = v; }))),
-    field('Размер', a.scale || 1, (v) => change('as' + a.id, () => { a.scale = v; }), { kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
+    field('Размер', a.scale || 1, (v) => change('as' + a.id, () => { a.scale = v; }), { tip: 'Колко голям е героят в сцената: 1 е размерът му в библиотеката.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
     h('div', { class: 'checks' },
       field('огледален', !!a.flip, (v) => change('af' + a.id, () => { a.flip = v; }), { kind: 'check' }),
       field('скрит в началото', !!a.hidden, (v) => change('ahid' + a.id, () => { a.hidden = v; }), { kind: 'check' })),
@@ -1273,8 +1289,8 @@ function overlayPanel(e) {
   const box = overlayBox(e);
   const k = () => (it.size / it.w) * (e.scale || 1);   // read when typed: "Размер" may have changed since
   const looks = [
-    field('Размер', e.scale || 1, (v) => change('hs' + e.id, () => { e.scale = v; }), { kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
-    field('Ъгъл', round(e.angle || 0), (v) => change('ha' + e.id, () => { e.angle = v; }), { kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
+    field('Размер', e.scale || 1, (v) => change('hs' + e.id, () => { e.scale = v; }), { tip: 'Колко голяма е картинката на екрана: 1 е размерът ѝ в библиотеката.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
+    field('Ъгъл', round(e.angle || 0), (v) => change('ha' + e.id, () => { e.angle = v; }), { tip: 'Завъртане на картинката в градуси: 0 е както е нарисувана.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
     ...(it && box ? [
       h('div', { class: 'pair' },
         field('Ширина', round(box.w), (v) => { if (v > 4) change('hsx' + e.id, () => { e.sx = round(v / (it.w * k()), 3); }); }),
@@ -1306,8 +1322,8 @@ function overlayPanel(e) {
     field('Герой', e.character || '', (v) => { change('hch' + e.id, () => { e.character = v || null; e.state = (v && library.characters.find((c) => c.id === v)?.defaultState) || null; }); renderPanel(); },
       { kind: 'select', options: [['', 'няма'], ...library.characters.map((c) => [c.id, c.name])] }),
     ...(ch ? [
-      field('Място по повърхността', e.u ?? 0.5, (v) => change('hu' + e.id, () => { e.u = v; }), { kind: 'range', min: 0, max: 1, step: 0.01 }),
-      field('Размер на героя', e.charScale || 1, (v) => change('hcs' + e.id, () => { e.charScale = v; }), { kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
+      field('Място по повърхността', e.u ?? 0.5, (v) => change('hu' + e.id, () => { e.u = v; }), { tip: 'Къде по картинката стои героят: 0 е в левия край, 0.5 в средата, 1 в десния.', kind: 'range', min: 0, max: 1, step: 0.01 }),
+      field('Размер на героя', e.charScale || 1, (v) => change('hcs' + e.id, () => { e.charScale = v; }), { tip: 'Колко голям е героят върху картинката: 1 е размерът му в библиотеката.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
       field('Състояние в началото', stateOf(ch, e.state)?.id || '', (v) => change('hst' + e.id, () => { e.state = v; }), { kind: 'select', options: ch.states.map((st) => [st.id, st.name]) }),
       h('div', { class: 'checks' }, field('героят е огледален', !!e.charFlip, (v) => change('hcf' + e.id, () => { e.charFlip = v; }), { kind: 'check' })),
     ] : []),
@@ -1425,11 +1441,11 @@ function backgroundSection() {
   out.push(
     field('Име на фона', b.name, (v) => edit(() => { b.name = v; }), { kind: 'text' }),
     field('Как стои', b.fit, (v) => edit(() => { b.fit = v; }), { kind: 'select', options: [['cover', 'покрива сцената'], ['stretch', 'разтегнат по сцената'], ['tile', 'повтаря се хоризонтално'], ['natural', 'истински размер']] }),
-    field('Отместване хоризонтално', b.alignX, (v) => edit(() => { b.alignX = v; }), { kind: 'range', min: 0, max: 1, step: 0.01 }),
-    field('Отместване вертикално', b.alignY, (v) => edit(() => { b.alignY = v; }), { kind: 'range', min: 0, max: 1, step: 0.01 }),
+    field('Отместване хоризонтално', b.alignX, (v) => edit(() => { b.alignX = v; }), { tip: 'Коя част от фона се вижда, когато е по-широк от сцената: 0 левият край, 0.5 средата, 1 десният.', kind: 'range', min: 0, max: 1, step: 0.01 }),
+    field('Отместване вертикално', b.alignY, (v) => edit(() => { b.alignY = v; }), { tip: 'Коя част от фона се вижда, когато е по-висок от сцената: 0 горният край, 0.5 средата, 1 долният.', kind: 'range', min: 0, max: 1, step: 0.01 }),
     h('p', { class: 'hint' }, `${b.w}×${b.h} px. Фонът е общ: промените тук важат за всички сцени с него.`),
     h('div', { class: 'row' },
-      h('label', { class: 'add', style: 'align-self:center' }, 'Смени картинката', h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
+      h('label', { class: 'add' }, 'Смени картинката', h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         const path = await uploadPng(file);
@@ -1940,10 +1956,11 @@ stage.addEventListener('drop', (e) => {
 let settleSim = null;
 let settleT = 0;
 let settleMoved = false;
+let settleQuiet = 0;
 function startSettle() {
   if (!opts.gravity || mode !== 'edit') return;
-  if (!scene.placed.some((p) => itemOf(p)?.body === 'dynamic' && !p.pinned)) return;
-  try { settleSim = buildWorld(pl, scene, library, { kitten: false }); settleT = 0; settleMoved = false; } catch (e) { flash('Физиката не тръгна: ' + e.message, true); return; }
+  if (!scene.placed.some((p) => p.interactive !== false && !p.bonus && holdOf(p, itemOf(p)) !== 'static')) return;
+  try { settleSim = buildWorld(pl, scene, library, { kitten: false }); settleT = 0; settleQuiet = 0; settleMoved = false; } catch (e) { flash('Физиката не тръгна: ' + e.message, true); return; }
   // as at the start of play: things hidden at the start are not there, so nothing comes to rest on them
   for (const { body, placed } of settleSim.bodies) if (placed.hidden) body.setActive(false);
 }
@@ -1962,7 +1979,9 @@ function stepSettle(dt) {
     if (Math.abs(x - placed.x) >= 1 || Math.abs(y - placed.y) >= 1 || Math.abs(angle - placed.angle) >= 1) settleMoved = true;
     Object.assign(placed, { x, y, angle });
   }
-  if (settled(settleSim.bodies) || settleT > 6) {
+  // still for a moment, not just at the turn of a swing (a hanging thing stops there for one frame)
+  settleQuiet = settled(settleSim.bodies) ? settleQuiet + dt : 0;
+  if (settleQuiet > 0.3 || settleT > 6) {
     settleSim = null;
     if (settleMoved) markDirty();                      // things already at rest change nothing
     // not while typing or dragging a slider: the field would be replaced and the next keys would reach the shortcuts (Delete!)
@@ -2323,6 +2342,7 @@ function stepPlay(dt) {
     }
     if (ev.type === 'pet') burst('heart', ev.x, ev.y, 4);
     if (ev.type === 'break') puff(ev.x, ev.y, 10, 1.3);
+    if (ev.type === 'fall') puff(ev.x, ev.y, 4, 0.6);
     if (ev.type === 'lost') renderStars();
     if (ev.type === 'bonus') { burst('star', ev.x, ev.y + 20, 8); puff(ev.x, ev.y, 6, 0.8); renderStars(); }
   }
@@ -2681,6 +2701,23 @@ function drawCameraFrame() {
   ctx.fillText('Камера', tab.x + 9 / T.z, tab.y + 15 / T.z);
 }
 
+/** The nail a hanging thing is held by: a small round head with a shine, on canvas c (the scene, or the item's picture). */
+function drawNail(x, y, r = 4.5, c = ctx) {
+  c.save();
+  const g = c.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, '#e9c9a0');
+  g.addColorStop(0.5, '#9a6a3c');
+  g.addColorStop(1, '#5a3a1e');
+  c.fillStyle = g;
+  c.shadowColor = 'rgba(40,20,10,.35)';
+  c.shadowBlur = 2;
+  c.shadowOffsetY = 1;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
 function drawSelection() {
   const p = selected();
   if (sel?.kind !== 'placed' || !p) return;
@@ -2900,7 +2937,7 @@ function draw(dt) {
   drawBackground();
 
   if (mode === 'play' && sim) {
-    for (const { body, placed, item } of sim.bodies) {
+    for (const { body, placed, item, nail } of sim.bodies) {
       if (hiddenIds.has(placed.id)) continue;
       const p = body.getPosition();
       if (placed.bonus) {
@@ -2912,7 +2949,8 @@ function draw(dt) {
         continue;
       }
       drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip);
-      if (opts.bodies) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
+      if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
+      if (opts.bodies && placed.interactive !== false) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }
     for (const sh of sim.shards) drawShard(sh);
     drawTargetStars();
@@ -2935,8 +2973,9 @@ function draw(dt) {
     if (!it) continue;
     if (p.hidden) ctx.globalAlpha = 0.4;          // hidden at the start: the events show it
     drawItemAt(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip);
+    if (p.interactive !== false && !p.bonus && holdOf(p, it) === 'hang') { const n = placedToWorld(p, it, ...(it.nail || nailOf(it))); drawNail(n.x, n.y); }
     ctx.globalAlpha = 1;
-    if (opts.bodies) drawPieces(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip, it.body === 'dynamic' && !p.pinned ? 'rgba(255,45,111,1)' : 'rgba(79,157,255,1)');
+    if (opts.bodies && p.interactive !== false) drawPieces(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip, holdOf(p, it) !== 'static' ? 'rgba(255,45,111,1)' : 'rgba(79,157,255,1)');
   }
   drawTargetStars();
   drawActors();
@@ -3088,7 +3127,7 @@ function openCharacterEditor(ch) {
             h('img', { src: DATA + f, alt: '' }),
             h('button', { type: 'button', title: 'Махни кадъра', onclick: () => { st.frames.splice(i, 1); renderForm(); } }, icon('x')))),
           st.frames.length ? null : h('span', { class: 'hint' }, 'Още няма кадри.')),
-        field('Кадри в секунда', st.fps || 6, (v) => { st.fps = v; }, { kind: 'range', min: 1, max: 24, step: 1 }),
+        field('Кадри в секунда', st.fps || 6, (v) => { st.fps = v; }, { tip: 'Колко бързо се сменят кадрите на това състояние: повече е по-бърза анимация.', kind: 'range', min: 1, max: 24, step: 1 }),
         field('повтаря се', st.loop !== false, (v) => { st.loop = v; }, { kind: 'check' }),
         h('div', { class: 'row' },
           h('label', { class: 'add' }, icon('upload'), 'Кадри (PNG)', h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true, onchange: (e) => addFrames(st, e.target.files || []) })),
@@ -3407,7 +3446,7 @@ function openItemEditor(item) {
   const modal = itemsView;
   const work = JSON.parse(JSON.stringify(item));
   let showPieces = true;
-  /** @type {null | { i: number }} */
+  /** @type {null | { i?: number, nail?: boolean }} */
   let dragPoint = null;
   modal.innerHTML = '';
   const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Зелено: очертанието за физиката. Влачи точка, за да я местиш; двоен клик върху линията добавя точка; десен клик (или Alt + клик) маха точка.'));
@@ -3417,6 +3456,12 @@ function openItemEditor(item) {
   const warn = h('p', { class: 'warn' });
   const thumbImg = h('img', { class: 'thumb', src: DATA + work.image, alt: '' });
 
+  // hanging: how firmly the nail holds (the nail point itself is dragged on the picture)
+  const hangBox = h('div', { class: 'hang-box' },
+    h('p', { class: 'hint' }, 'Виси на кафявото пиронче: влачи го по картинката, за да избереш откъде се държи.'),
+    field('Сила, която го откача', work.grip ?? NAIL_GRIP, (v) => { if (v === NAIL_GRIP) delete work.grip; else work.grip = v; }, { tip: 'Колко пъти теглото си издържа пиронът, преди да го пусне. 0: никога не пада. 10: пада и от скок отстрани. 30: скок отстрани го люлее, котето отгоре го сваля. 80: почти не пада.', kind: 'range', min: 0, max: 80, step: 1 }),
+    field('Колко се клати', work.swing ?? SWING, (v) => { if (v === SWING) delete work.swing; else work.swing = v; }, { tip: 'Колко дълго се люлее, след като го бутнат: 0 спира веднага, 5 обичайно, 10 се люлее дълго. Колко силно го завърта ударът зависи от теглото (плътността): по-лекият се завърта повече.', kind: 'range', min: 0, max: 10, step: 0.5 }),)
+  hangBox.hidden = work.body !== 'hang';
   const form = h('form', { onsubmit: (e) => e.preventDefault() },
     h('h3', {}, 'Предмет'),
     field('Име', work.name, (v) => { work.name = v; }, { kind: 'text' }),
@@ -3436,24 +3481,35 @@ function openItemEditor(item) {
         await retrace();
       } }))),
     field('Ширина в сцената (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
+    h('hr'),
+    h('h4', {}, 'Физика'),
     h('div', { class: 'field' }, h('span', {}, 'Вид'),
       h('div', { class: 'radio' },
-        ...[['static', 'Неподвижен (като мебел)'], ['dynamic', 'Пада и се бута']].map(([v, text]) => {
+        ...[['static', 'Неподвижен (като мебел)'], ['dynamic', 'Пада и се бута'], ['hang', 'Закачен и се бута']].map(([v, text]) => {
           const r = h('input', { type: 'radio', name: 'body', value: v });
           r.checked = work.body === v;
-          r.addEventListener('change', () => { work.body = v; });
+          r.addEventListener('change', () => {
+            work.body = v;
+            if (v === 'hang') work.nail ||= nailOf(work);
+            hangBox.hidden = v !== 'hang';
+          });
           return h('label', {}, r, text);
         }))),
-    field('Триене', work.friction, (v) => { work.friction = v; }, { kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Отскок', work.bounce, (v) => { work.bounce = v; }, { kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Тегло (плътност)', work.density, (v) => { work.density = v; }, { kind: 'range', min: 0.1, max: 5, step: 0.1 }),
-    field('Чупи се', !!work.breakable, (v) => { work.breakable = v; }, { kind: 'check' }),
-    field('Здравина', work.strength ?? 6, (v) => { work.strength = v; }, { kind: 'range', min: 1, max: 20, step: 0.5, suffix: ' м/с' }),
-    field('Чупи се от удар с котето', work.kittenBreaks !== false, (v) => { work.kittenBreaks = v; }, { kind: 'check' }),
-    h('p', { class: 'hint' }, 'Здравина: колко силен удар издържа, преди да се счупи на парчета (чаша около 4, кутия около 12). Без „удар с котето“ котето не може да го счупи, като скочи върху него: трябва да го бутне, за да падне и да се счупи. Чупят се само предметите, които падат и се бутат.'),
+    hangBox,
+    field('Триене', work.friction, (v) => { work.friction = v; }, { tip: 'Колко хлъзгав е предметът: 0 се плъзга като лед, 1 спира веднага.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Отскок', work.bounce, (v) => { work.bounce = v; }, { tip: 'Колко отскача, като падне или го ударят: 0 не отскача, 1 подскача като топка.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Тегло (плътност)', work.density, (v) => { work.density = v; }, { tip: 'Колко тежък е за размера си: тежкият трудно се бута и завърта, лекият лесно.', kind: 'range', min: 0.1, max: 5, step: 0.1 }),
+    field('Котето скача през него отдолу', !!work.passBelow, (v) => { if (v) work.passBelow = true; else delete work.passBelow; }, { kind: 'check' }),
+    h('p', { class: 'hint' }, 'За рафт или маса: котето минава през предмета, като скача отдолу, и стъпва отгоре му. Отстрани и отгоре е твърд. Само за котето: другите предмети не минават.'),
     h('hr'),
-    field('Подробност на очертанието', work.detail, (v) => { work.detail = v; retrace(); }, { kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
-    h('p', { class: 'hint' }, 'Плъзгачът очертава наново и маха ръчните промени по точките.'),
+    h('h4', {}, 'Чупене'),
+    field('Чупи се', !!work.breakable, (v) => { work.breakable = v; }, { kind: 'check' }),
+    field('Здравина', work.strength ?? 6, (v) => { work.strength = v; }, { tip: 'Колко силен удар издържа, преди да се счупи, в м/с: чаша около 4, кутия около 12. Важи само с „Чупи се“.', kind: 'range', min: 1, max: 20, step: 0.5, suffix: ' м/с' }),
+    field('Чупи се от удар с котето', work.kittenBreaks !== false, (v) => { work.kittenBreaks = v; }, { kind: 'check' }),
+    h('p', { class: 'hint' }, 'Без „удар с котето“ котето не може да го счупи, като скочи върху него: трябва да го бутне, за да падне и да се счупи. Чупят се само предметите, които падат и се бутат.'),
+    h('hr'),
+    h('h4', {}, 'Очертание за физиката'),
+    field('Подробност', work.detail, (v) => { work.detail = v; retrace(); }, { tip: 'Колко точно зеленото очертание (тялото за физиката) следва картинката: по-малко е по-точно, но с повече точки. Плъзгачът очертава наново и маха ръчните промени.', kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
     field('покажи частите за физиката', showPieces, (v) => { showPieces = v; }, { kind: 'check' }),
     info, warn,
     h('div', { class: 'actions' },
@@ -3473,6 +3529,7 @@ function openItemEditor(item) {
     work.outline = outlineFromAlpha(alpha, w, hh, work.detail);
   }
   function save() {
+    if (work.body !== 'hang') for (const key of ['nail', 'grip', 'swing']) { delete work[key]; delete item[key]; }
     Object.assign(item, work);
     saveLibrary();
     renderLibrary();
@@ -3509,6 +3566,11 @@ function openItemEditor(item) {
   const near = (pt) => work.outline.findIndex(([x, y]) => Math.hypot(x - pt.x, y - pt.y) < 8 / pt.z);
   c2.addEventListener('pointerdown', (e) => {
     const pt = toImg(e);
+    if (work.body === 'hang' && e.button === 0 && work.nail && Math.hypot(work.nail[0] - pt.x, work.nail[1] - pt.y) < 10 / pt.z) {
+      dragPoint = { nail: true };
+      c2.setPointerCapture(e.pointerId);
+      return;
+    }
     const i = near(pt);
     if (i < 0 || e.button !== 0) return;
     if (e.altKey) { if (work.outline.length > 3) work.outline.splice(i, 1); return; }
@@ -3518,7 +3580,8 @@ function openItemEditor(item) {
   c2.addEventListener('pointermove', (e) => {
     if (!dragPoint) return;
     const pt = toImg(e);
-    work.outline[dragPoint.i] = [round(clamp(pt.x, 0, work.w)), round(clamp(pt.y, 0, work.h))];
+    const q = [round(clamp(pt.x, 0, work.w)), round(clamp(pt.y, 0, work.h))];
+    if (dragPoint.nail) work.nail = q; else work.outline[dragPoint.i] = q;
   });
   c2.addEventListener('pointerup', () => { dragPoint = null; });
   c2.addEventListener('contextmenu', (e) => {
@@ -3584,6 +3647,7 @@ function openItemEditor(item) {
       g.fillRect(x - 3.5, y - 3.5, 7, 7);
       g.strokeRect(x - 3.5, y - 3.5, 7, 7);
     }
+    if (work.body === 'hang' && work.nail) { const [x, y] = P(work.nail); drawNail(x, y, 8, g); }
     info.textContent = `${work.outline.length} точки · ${crosses ? '—' : convexPieces(work.outline).length} части за физиката`;
     warn.textContent = crosses ? 'Очертанието пресича само себе си: оправи точките или очертай наново.' : '';
     raf = requestAnimationFrame(frame);
@@ -3591,8 +3655,122 @@ function openItemEditor(item) {
   raf = requestAnimationFrame(frame);
 }
 
+// ---------------------------------------------------------------- help: the guide and the tour (texts in help.js)
+const helpMenu = $('[data-help-menu]');
+const helpBtn = $('[data-act=help]');
+function toggleHelpMenu(on = helpMenu.hidden) {
+  helpMenu.hidden = !on;
+  helpBtn.setAttribute('aria-expanded', String(on));
+  helpBtn.classList.toggle('on', on);
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!helpMenu.hidden && !(/** @type {HTMLElement} */ (e.target)).closest('.helpbar')) toggleHelpMenu(false);
+});
+
+/** The guide: the topics on the left, one topic's text on the right. */
+function openGuide(first = GUIDE[0].id) {
+  toggleHelpMenu(false);
+  const body = h('div', { class: 'guide-body' });
+  const nav = h('nav', { class: 'guide-nav' }, ...GUIDE.map((sec) => h('button', { type: 'button', 'data-sec': sec.id, onclick: () => show(sec.id) }, sec.title)));
+  const wrap = h('div', { class: 'guide-wrap', onpointerdown: (e) => { if (e.target === wrap) close(); } },
+    h('div', { class: 'guide', role: 'dialog', 'aria-label': 'Ръководство' },
+      h('div', { class: 'guide-head' },
+        h('h3', {}, 'Ръководство'),
+        h('button', { type: 'button', class: 'accent', onclick: () => { close(); startTour(); } }, icon('map'), 'Обиколка'),
+        h('button', { type: 'button', class: 'icon-only ghost', 'aria-label': 'Затвори', onclick: () => close() }, icon('x'))),
+      h('div', { class: 'guide-main' }, nav, body)));
+  function show(id) {
+    const sec = GUIDE.find((g) => g.id === id) || GUIDE[0];
+    body.innerHTML = `<h2>${sec.title}</h2>${sec.html}`;
+    body.scrollTop = 0;
+    for (const b of nav.children) b.classList.toggle('on', /** @type {HTMLElement} */ (b).dataset.sec === sec.id);
+  }
+  function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
+  function close() { window.removeEventListener('keydown', onKey, true); wrap.remove(); }
+  window.addEventListener('keydown', onKey, true);
+  document.body.append(wrap);
+  show(first);
+}
+
+/** The tour: the screen is dimmed except one part, and a card says what it is. → / Enter next, ← back, Esc ends. */
+function startTour() {
+  toggleHelpMenu(false);
+  if (mode === 'play') stopPlay();
+  let i = 0;
+  const hole = h('div', { class: 'tour-hole' });
+  const card = h('div', { class: 'tour-card', role: 'dialog', 'aria-live': 'polite' });
+  const layer = h('div', { class: 'tour' }, hole, card);
+  document.body.append(layer);
+  // what a step needs to be visible: the scene with nothing open, or a tab on the right
+  const prep = (key) => {
+    if (key === 'home') { if (closeEditor) closeEditor(); select(null); eventsBox.hidden = true; }
+    else if (key?.startsWith('tab:')) { if (closeEditor) closeEditor(); showTab(key.slice(4)); }
+  };
+  function go(step) {
+    i += step;
+    if (i < 0) i = 0;
+    if (i >= TOUR.length) { close(); return; }
+    prep(TOUR[i].prep);
+    requestAnimationFrame(place);
+  }
+  function place() {
+    const st = TOUR[i];
+    const last = i === TOUR.length - 1;
+    card.replaceChildren(
+      h('div', { class: 'tour-count' }, `${i + 1} от ${TOUR.length}`),
+      h('h4', {}, st.title),
+      h('p', {}, st.text),
+      h('div', { class: 'tour-actions' },
+        h('button', { type: 'button', class: 'ghost', onclick: () => close() }, last ? 'Затвори' : 'Спри'),
+        h('span', { class: 'spacer' }),
+        i ? h('button', { type: 'button', onclick: () => go(-1) }, 'Назад') : null,
+        h('button', { type: 'button', class: 'accent', onclick: () => go(1) }, last ? 'Готово' : 'Напред')));
+    const el = st.target ? document.querySelector(st.target) : null;
+    const r = el?.getBoundingClientRect();
+    const W = innerWidth;
+    const H = innerHeight;
+    const pad = 6;
+    if (r && r.width) Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
+    else Object.assign(hole.style, { left: `${W / 2}px`, top: `${H / 2}px`, width: '0px', height: '0px' });
+    // the card: under the lit part, else above it, else beside it; inside a big part, at its bottom
+    const cw = card.offsetWidth;
+    const ch = card.offsetHeight;
+    let x = (W - cw) / 2;
+    let y = (H - ch) / 2;
+    if (r && r.width) {
+      const gap = 14;
+      x = r.left + r.width / 2 - cw / 2;
+      if (r.bottom + gap + ch < H - 10) y = r.bottom + gap;
+      else if (r.top - gap - ch > 10) y = r.top - gap - ch;
+      else if (r.left - gap - cw > 10) { x = r.left - gap - cw; y = r.top + r.height / 2 - ch / 2; }
+      else if (r.right + gap + cw < W - 10) { x = r.right + gap; y = r.top + r.height / 2 - ch / 2; }
+      else y = r.bottom - ch - 24;
+    }
+    card.style.left = `${clamp(x, 10, W - cw - 10)}px`;
+    card.style.top = `${clamp(y, 10, H - ch - 10)}px`;
+  }
+  function onKey(e) {
+    e.stopPropagation();
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); go(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+  }
+  function onResize() { place(); }
+  function close() {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', onResize);
+    layer.remove();
+  }
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', onResize);
+  go(0);
+}
+
 // ---------------------------------------------------------------- toolbar and keys
 const ACTS = {
+  help: () => toggleHelpMenu(),
+  tour: () => startTour(),
+  guide: () => openGuide(),
   undo, redo,
   fit: fitView,
   zoom100: () => { const cw = canvasW(); const ch = canvasH(); const cx = view.x + cw / 2 / view.z; const cy = view.y + ch / 2 / view.z; view.z = 1; view.x = cx - cw / 2; view.y = cy - ch / 2; },
@@ -3686,7 +3864,7 @@ function renderAll() {
 // ---------------------------------------------------------------- start
 (async function start() {
   icons();
-  for (const el of $$('.toolbar [title], .topbar [title], .inspector .close')) {
+  for (const el of $$('.toolbar [title], .topbar [title], .helpbar [title], .inspector .close')) {
     el.dataset.tip = el.getAttribute('title') || '';
     el.removeAttribute('title');
   }
