@@ -1,0 +1,313 @@
+{
+ "id": "nova-stsena-2",
+ "name": "Нова сцена",
+ "description": "",
+ "w": 3114,
+ "h": 546,
+ "color": "#f7f8fc",
+ "background": "bg",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": true
+ },
+ "kitten": {
+  "x": 113,
+  "y": 470,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1
+ },
+ "placed": [
+  {
+   "id": "py3nvfl",
+   "item": "kuh-tsvetya",
+   "x": 1987.2,
+   "y": 435.1,
+   "angle": 0,
+   "scale": 1.74,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pp4ibwn",
+   "item": "kuh-stolche",
+   "x": 2229.3,
+   "y": 438,
+   "angle": 0.1,
+   "scale": 1.41,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "peuehn6",
+   "item": "kuh-kutiya-2",
+   "x": 2508.2,
+   "y": 430.1,
+   "angle": 0.2,
+   "scale": 1.39,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pn46hma",
+   "item": "kuh-kutiya-2",
+   "x": 2595.1,
+   "y": 443.6,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pr5dlig",
+   "item": "kuh-kutiya-2",
+   "x": 2507.3,
+   "y": 334.1,
+   "angle": 0.2,
+   "scale": 1.39,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3uf7qe",
+   "item": "kuh-kutiya-2",
+   "x": 2386,
+   "y": 443.4,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pm9ugpq",
+   "item": "kuh-burkan",
+   "x": 2401.5,
+   "y": 387.9,
+   "angle": -0.2,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pj1ohnp",
+   "item": "kuh-chasha",
+   "x": 2506,
+   "y": 218.4,
+   "angle": 5,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "po8tqha",
+   "item": "kuh-butilka",
+   "x": 2556,
+   "y": 200.9,
+   "angle": -0.3,
+   "scale": 1.6,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "p3ujrcd",
+   "item": "kuh-zvezda",
+   "x": 1840.3,
+   "y": 104.6,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "p63oygo",
+   "item": "kuh-kutiya-2",
+   "x": 829.3,
+   "y": 442.6,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pfyphrs",
+   "item": "kuh-kutiya-2",
+   "x": 931.3,
+   "y": 442.7,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "phr1r20",
+   "item": "kuh-kutiya-2",
+   "x": 877,
+   "y": 373.4,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pbmtt8t",
+   "item": "kuh-kutiya-2",
+   "x": 878.9,
+   "y": 304.2,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4kp5v7",
+   "item": "kuh-kutiya-2",
+   "x": 877,
+   "y": 235,
+   "angle": 0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pvkrdb9",
+   "item": "kuh-visyashto-rastenie",
+   "x": 869.7,
+   "y": 165.9,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "s8l0isw",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     -25,
+     503.1
+    ],
+    [
+     -0.10000000000000142,
+     440.9
+    ],
+    [
+     -3.1000000000000014,
+     -5.6
+    ],
+    [
+     -3.8000000000000007,
+     2.5
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "sfz2z2b",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     3119.4,
+     9.4
+    ],
+    [
+     3119,
+     447.8
+    ],
+    [
+     3134.2,
+     495.9
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "st4u79o",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     -5.899999999999999,
+     477.5
+    ],
+    [
+     3121.2,
+     478.9
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "s1zgk2q",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     2462.7,
+     247.1
+    ],
+    [
+     2642.1,
+     246
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "s17s8rb",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     2640.3,
+     150.6
+    ],
+    [
+     2824.9,
+     151.1
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  }
+ ],
+ "characters": [],
+ "overlays": []
+}

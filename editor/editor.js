@@ -705,6 +705,7 @@ function scenePanel(box) {
         field('дясно', s.edges.right, (v) => change('edges', () => { s.edges.right = v; }), { kind: 'check' }),
         field('долу', s.edges.bottom, (v) => change('edges', () => { s.edges.bottom = v; }), { kind: 'check' }),
         field('горе', s.edges.top, (v) => change('edges', () => { s.edges.top = v; }), { kind: 'check' }))),
+    field('Сила на скока', s.jumpSpeed ?? 9, (v) => change('jump-speed', () => { s.jumpSpeed = v; }), { kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
     field('Размер на котето', s.kitten.size, (v) => change('kitten-size', () => { s.kitten.size = v; }), { kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
     h('hr'),
     levelSection(),
@@ -1972,7 +1973,6 @@ function stepSettle(dt) {
 /** @type {null | ReturnType<typeof buildWorld>} */
 let sim = null;
 const cam = { x: 0, y: 0, w: CAMERA.w, h: CAMERA.h, follow: false };
-const keys = { left: false, right: false };
 /** @type {null | { x: number, y: number }} */
 let aim = null;
 /** @type {any[]} */
@@ -2096,7 +2096,7 @@ function startPlay() {
   mode = 'play';
   $('[data-app]').classList.add('playing');
   setPlayButton(true);
-  help.textContent = 'Играеш: дръпни от котето в посоката на скока и пусни (по-далеч = по-силно). Клик върху котето го гали. P или Esc спира.';
+  help.textContent = 'Играеш: дърпай лапичката по дъгата вляво (горе са големите ъгли, долу малките) и я пусни: котето скача. Клик върху котето го гали. P или Esc спира.';
 }
 function stopPlay() {
   if (mode !== 'play') return;
@@ -2165,31 +2165,139 @@ function clampCam() {
   cam.x = fit(cam.x, cam.w, scene.w);
   cam.y = fit(cam.y, cam.h, scene.h);
 }
-function aimOf(point) {
-  const k = /** @type {any} */ (sim?.kitten);
-  const p = k.pos();
-  let a = deg(Math.atan2(p.y - point.y, point.x - p.x));
-  if (a < 0) a = point.x >= p.x ? 8 : 172;
-  return { angle: clamp(Math.round(a), 8, 172), speed: clamp(Math.hypot(point.x - p.x, point.y - p.y) / 22, 3, 17) };
+// ---------------------------------------------------------------- the paw: a half-circle at the left edge of the phone sets the jump's angle
+/** In phone points: the arc runs from the top of the screen to the bottom and bulges this far in (flat, so it takes little of the
+ * screen), the whole control moved right by `shift`; the paw travels this far up and down from the middle (inside the round
+ * corners); the paw's radius. */
+const PAW = { reach: 40, shift: 20, travel: 150, knob: 39, thin: 6, thick: 36 };
+/** Where the paw stays between jumps (degrees). */
+let pawAngle = 45;
+/** How fast the kitten jumps (m/s): the player sets only the angle, the level sets the strength. */
+function jumpSpeed() { return scene.jumpSpeed ?? 9; }
+/** The arc in canvas CSS pixels: its centre and radius, the largest turn either way (radians) and CSS pixels per phone point. */
+function pawArc() {
+  const k = (cam.h * T.z) / PHONE.h;
+  const half = PHONE.h / 2;
+  const R = (half * half + PAW.reach * PAW.reach) / (2 * PAW.reach);
+  return { cx: (cam.x - T.x) * T.z + (PAW.shift + PAW.reach - R) * k, cy: (cam.y - T.y) * T.z + half * k, r: R * k, max: Math.asin(PAW.travel / R), edge: Math.asin(half / R), k };
+}
+/** Where the paw is for an angle: 0° at the bottom of the arc, 90° in the middle, 180° at the top. */
+function pawAt(angle) {
+  const a = pawArc();
+  const phi = (angle / 90 - 1) * a.max;
+  return { ...a, x: a.cx + a.r * Math.cos(phi), y: a.cy - a.r * Math.sin(phi) };
+}
+/** The angle for a point on the stage (CSS pixels): the nearest place on the arc. */
+function angleAt(sx, sy) {
+  const a = pawArc();
+  return Math.round((clamp(Math.atan2(a.cy - sy, sx - a.cx), -a.max, a.max) / a.max + 1) * 90);
+}
+/** The arc and the paw on it (drawn before the phone, which hides the arc's ends). */
+function drawPaw(dpr) {
+  const p = pawAt(aim ? aim.angle : pawAngle);
+  const s = (v) => v * dpr;
+  const x = s(p.x);
+  const y = s(p.y);
+  const r = s(PAW.knob * p.k * (aim ? 1.08 : 1));    // held: a little bigger
+  const k = s(p.k);
+  ctx.save();
+  // the line: thin and clear in the middle, wider and fading towards the top and the bottom
+  ctx.shadowColor = 'rgba(60,30,50,.3)';
+  ctx.shadowBlur = 5 * k;
+  const end = p.edge + 0.05;
+  const width = (phi) => (PAW.thin + (PAW.thick - PAW.thin) * (Math.abs(phi) / end) ** 1.6) * k;
+  const side = (sign) => {
+    const pts = [];
+    for (let i = 0; i <= 48; i++) {
+      const phi = -end + (2 * end * i) / 48;
+      const rr = s(p.r) + (sign * width(phi)) / 2;
+      pts.push([s(p.cx) + rr * Math.cos(phi), s(p.cy) + rr * Math.sin(phi)]);
+    }
+    return pts;
+  };
+  ctx.beginPath();
+  for (const [i, [px, py]] of [...side(1), ...side(-1).reverse()].entries()) (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+  ctx.closePath();
+  const reachY = s(p.r) * Math.sin(end);
+  const fade = ctx.createLinearGradient(0, s(p.cy) - reachY, 0, s(p.cy) + reachY);
+  fade.addColorStop(0, 'rgba(255,255,255,.06)');
+  fade.addColorStop(0.5, 'rgba(255,255,255,.92)');
+  fade.addColorStop(1, 'rgba(255,255,255,.06)');
+  ctx.fillStyle = fade;
+  ctx.fill();
+  // the button floats over the scene: a soft dark spot under it and a drop shadow
+  ctx.save();
+  ctx.filter = `blur(${5 * k}px)`;
+  ctx.beginPath();
+  ctx.ellipse(x + 2 * k, y + r * 0.8, r * 0.9, r * 0.38, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(30,15,25,.12)';
+  ctx.fill();
+  ctx.restore();
+  // the button: light from the top left, an orange rim with a thin light ring inside
+  ctx.shadowColor = 'rgba(30,15,25,.2)';
+  ctx.shadowBlur = 10 * k;
+  ctx.shadowOffsetX = 1.5 * k;
+  ctx.shadowOffsetY = 5 * k;
+  const face = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  face.addColorStop(0, '#ffffff');
+  face.addColorStop(0.7, '#fff3e6');
+  face.addColorStop(1, '#ffdcbc');
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = face;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 3.5 * k;
+  ctx.strokeStyle = aim ? '#f0661c' : '#ff8a3d';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, r - 4 * k, 0, Math.PI * 2);
+  ctx.lineWidth = 1.2 * k;
+  ctx.strokeStyle = 'rgba(255,255,255,.9)';
+  ctx.stroke();
+  // the paw print: a pad and four toes, orange going darker downwards, with a small light spot on each
+  const u = r / 27;
+  const ink = ctx.createLinearGradient(x, y - 15 * u, x, y + 13 * u);
+  ink.addColorStop(0, '#ffa25a');
+  ink.addColorStop(1, '#ee6a22');
+  const blob = (bx, by, rx, ry, turn) => {
+    ctx.beginPath();
+    ctx.ellipse(bx, by, rx, ry, turn, 0, Math.PI * 2);
+    ctx.fillStyle = ink;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(bx - rx * 0.3, by - ry * 0.35, rx * 0.32, ry * 0.25, turn, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.fill();
+  };
+  blob(x, y + 5 * u, 9.5 * u, 7.8 * u, 0);
+  for (const [dx, dy] of [[-11, -4], [-4.2, -11.5], [4.2, -11.5], [11, -4]]) blob(x + dx * u, y + dy * u, 3.7 * u, 4.6 * u, dx / 30);
+  ctx.restore();
 }
 function playPointerDown(e) {
   const k = /** @type {any} */ (sim?.kitten);
   if (!k) return;
   const pt = stagePoint(e);
+  // the paw, or anywhere along its arc: drag it up for bigger angles, down for smaller; letting go jumps
+  const paw = pawAt(pawAngle);
+  const onKnob = Math.hypot(pt.sx - paw.x, pt.sy - paw.y) < PAW.knob * paw.k * 1.4;
+  const onArc = Math.abs(Math.hypot(pt.sx - paw.cx, pt.sy - paw.cy) - paw.r) < 18 * paw.k && Math.abs(Math.atan2(paw.cy - pt.sy, pt.sx - paw.cx)) < paw.max + 0.15;
+  if (onKnob || onArc) {
+    aim = { angle: onKnob ? pawAngle : angleAt(pt.sx, pt.sy) };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   const p = k.pos();
   if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); return; }
-  if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) { k.pet(); return; }
-  if (!k.grounded) return;
-  aim = { x: pt.x, y: pt.y };
-  canvas.setPointerCapture(e.pointerId);
+  if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) k.pet();
 }
-function playPointerMove(e) { if (aim) { const pt = stagePoint(e); aim = { x: pt.x, y: pt.y }; } }
+function playPointerMove(e) { if (aim) { const pt = stagePoint(e); aim = { angle: angleAt(pt.sx, pt.sy) }; } }
 function playPointerUp() {
   const k = /** @type {any} */ (sim?.kitten);
   if (!aim || !k) return;
-  const { angle, speed } = aimOf(aim);
+  pawAngle = aim.angle;
   aim = null;
-  k.jumpAt(angle, speed);
+  k.jumpAt(pawAngle, jumpSpeed());
 }
 
 function stepPlay(dt) {
@@ -2197,7 +2305,7 @@ function stepPlay(dt) {
   const k = sim.kitten;
   const steps = Math.max(1, Math.round(dt * 120));
   for (let i = 0; i < steps; i++) {
-    k.step(1 / 120, { run: (keys.right ? 1 : 0) - (keys.left ? 1 : 0) });
+    k.step(1 / 120);
     sim.update(1 / 120);
   }
   const events = k.events.splice(0);
@@ -2653,25 +2761,11 @@ function drawPlayKitten(k) {
   drawSprite(name, p.x, p.y + k.R + 1 - lift, { size: ks, flip: k.face, rot, sx: wide, sy, anchor: 'feet' });
 }
 
+/** While the paw is dragged: the angle by the kitten (the floor, the line of the jump and the wedge between them), no number and no path. */
 function drawAim(k) {
   if (!aim) return;
   const p = k.pos();
-  const { angle, speed } = aimOf(aim);
-  const a = rad(angle);
-  const g = scene.gravity ?? 14;
-  ctx.fillStyle = 'rgba(255,255,255,.9)';
-  ctx.strokeStyle = 'rgba(60,40,60,.45)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 30; i++) {
-    const t = i * 0.05;
-    const x = p.x + Math.cos(a) * speed * t * PPM;
-    const y = p.y - Math.sin(a) * speed * t * PPM + (g * t * t * PPM) / 2;
-    if (y > scene.h || x < 0 || x > scene.w) break;
-    ctx.beginPath();
-    ctx.arc(x, y, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
+  const a = rad(aim.angle);
   const base = p.y + k.R;
   const L = 74 * Math.max(1, k.size);
   ctx.lineCap = 'round';
@@ -2680,18 +2774,9 @@ function drawAim(k) {
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.lineTo(p.x + L, base); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.lineTo(p.x + Math.cos(a) * L, base - Math.sin(a) * L); ctx.stroke();
   ctx.fillStyle = 'rgba(255,138,61,.45)';
+  // a right angle has its own mark: a small square in the corner; any other angle a wedge
+  if (aim.angle === 90) { const q = L * 0.3; ctx.beginPath(); ctx.rect(p.x, base - q, q, q); ctx.fill(); ctx.stroke(); return; }
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.arc(p.x, base, L * 0.55, 0, -a, true); ctx.closePath(); ctx.fill(); ctx.stroke();
-  const mid = a / 2;
-  ctx.font = '800 17px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#fff8ee';
-  ctx.strokeText(`${angle}°`, p.x + Math.cos(mid) * L * 0.85, base - Math.sin(mid) * L * 0.85);
-  ctx.fillStyle = '#4d2a44';
-  ctx.fillText(`${angle}°`, p.x + Math.cos(mid) * L * 0.85, base - Math.sin(mid) * L * 0.85);
-  ctx.textAlign = 'start';
-  ctx.textBaseline = 'alphabetic';
 }
 
 function drawBits(dt) {
@@ -2729,6 +2814,54 @@ function drawBits(dt) {
   }
 }
 
+/** An iPhone 13 on its side, in points: the screen is 844 × 390 (the camera, 1170 × 540, has the same shape), round corners,
+ * the notch on the right (the left edge has the paw) and the home bar at the bottom. */
+const PHONE = { h: 390, radius: 47.33, bezel: 14, notch: { long: 162, short: 33 }, home: { long: 134, short: 5, gap: 8 } };
+/** Draws the phone around the play screen (x, y, w, h in canvas pixels) and the page around it. */
+/** A touch screen: the editor is open on a phone or a tablet. */
+const onPhone = () => matchMedia('(pointer: coarse)').matches;
+function drawPhone(x, y, w, hh) {
+  if (onPhone()) {                                     // the real phone is the frame: only the page around the game
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.rect(x, y, w, hh);
+    ctx.fillStyle = '#d6d9e4';
+    ctx.fill('evenodd');
+    ctx.restore();
+    return;
+  }
+  const k = hh / PHONE.h;
+  const r = PHONE.radius * k;
+  const b = PHONE.bezel * k;
+  const body = () => ctx.roundRect(x - b, y - b, w + 2 * b, hh + 2 * b, r + b);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height);
+  body();
+  ctx.fillStyle = '#d6d9e4';
+  ctx.fill('evenodd');
+  ctx.beginPath();
+  body();
+  ctx.roundRect(x, y, w, hh, r);
+  ctx.fillStyle = '#17171c';
+  ctx.fill('evenodd');
+  ctx.beginPath();
+  body();
+  ctx.lineWidth = 2 * k;
+  ctx.strokeStyle = '#3b3b45';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.roundRect(x + w - PHONE.notch.short * k, y + (hh - PHONE.notch.long * k) / 2, PHONE.notch.short * k + 1, PHONE.notch.long * k, [18 * k, 0, 0, 18 * k]);
+  ctx.fillStyle = '#17171c';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(x + (w - PHONE.home.long * k) / 2, y + hh - (PHONE.home.gap + PHONE.home.short) * k, PHONE.home.long * k, PHONE.home.short * k, PHONE.home.short * k / 2);
+  ctx.fillStyle = 'rgba(0,0,0,.5)';
+  ctx.fill();
+  ctx.restore();
+}
+
 function draw(dt) {
   const dpr = window.devicePixelRatio || 1;
   const cw = canvasW();
@@ -2742,10 +2875,15 @@ function draw(dt) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   if (mode === 'play') {
-    const z = Math.min(cw / cam.w, ch / cam.h);
+    // the phone as big as a real one: one iPhone point is one CSS pixel (the screen is 844 × 390), smaller only when the stage is;
+    // on a phone itself (a touch screen) the game fills the screen and no phone is drawn around it
+    const frame = onPhone() ? 0 : 2 * PHONE.bezel * (cam.h / PHONE.h);
+    const top = onPhone() ? 0 : 84;
+    const room = onPhone() ? 0 : 40;
+    const z = Math.min(onPhone() ? Infinity : PHONE.h / cam.h, (cw - room) / (cam.w + frame), (ch - top - (room ? 24 : 0)) / (cam.h + frame));
     T.z = z;
     T.x = cam.x - (cw - cam.w * z) / 2 / z;
-    T.y = cam.y - (ch - cam.h * z) / 2 / z;
+    T.y = cam.y - (top + (ch - top - (room ? 12 : 0) - cam.h * z) / 2) / z;
   } else {
     T.z = view.z;
     T.x = view.x;
@@ -2780,17 +2918,10 @@ function draw(dt) {
     if (sim.kitten) { drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); }
     drawOverlays(cam.x, cam.y);
     drawBubbles(cam.x, cam.y, cam.w, cam.h);
-    // what is outside the phone's screen
+    // the phone around the screen, and the page around the phone
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#d6d9e4';
-    const ox = ((cam.x - T.x) * T.z) * dpr;
-    const oy = ((cam.y - T.y) * T.z) * dpr;
-    const sw = cam.w * T.z * dpr;
-    const sh = cam.h * T.z * dpr;
-    ctx.fillRect(0, 0, canvas.width, oy);
-    ctx.fillRect(0, oy + sh, canvas.width, canvas.height - oy - sh);
-    ctx.fillRect(0, oy, ox, sh);
-    ctx.fillRect(ox + sw, oy, canvas.width - ox - sw, sh);
+    drawPaw(dpr);
+    drawPhone(((cam.x - T.x) * T.z) * dpr, ((cam.y - T.y) * T.z) * dpr, cam.w * T.z * dpr, cam.h * T.z * dpr);
     return;
   }
 
@@ -3493,10 +3624,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !menu.hidden) { openMenu(false); return; }
   if (typing || space !== 'scene') return;
   if (mode === 'play') {
-    if (e.key === 'ArrowLeft') keys.left = true;
-    else if (e.key === 'ArrowRight') keys.right = true;
-    else if (e.key === ' ' || e.key === 'ArrowUp') sim?.kitten?.jumpAt(sim.kitten.face > 0 ? 62 : 118, 9);
-    else if (e.key === 'r' || e.key === 'R') restartKitten();
+    if (e.key === 'r' || e.key === 'R') restartKitten();
     else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') stopPlay();
     else return;
     e.preventDefault();
@@ -3539,8 +3667,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => {
-  if (e.key === 'ArrowLeft') keys.left = false;
-  if (e.key === 'ArrowRight') keys.right = false;
   if (e.key === ' ') spaceDown = false;
 });
 window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
@@ -3579,14 +3705,17 @@ function renderAll() {
   } catch (e) {
     flash('Няма връзка със сървъра: пусни python3 editor/server.py', true);
   }
-  let wanted = null;
-  try { wanted = localStorage.getItem('ak-editor-scene'); } catch { /* fine */ }
+  // a link can name the scene and start it at once (for a phone): ?scene=<id>&play
+  const link = new URLSearchParams(location.search);
+  let wanted = link.get('scene');
+  if (!wanted) try { wanted = localStorage.getItem('ak-editor-scene'); } catch { /* fine */ }
   const first = sceneList.find((s) => s.id === wanted) || sceneList[0];
   if (first) await openScene(first.id);
   else { newScene(false); dirty = false; }
   fitView();
   renderAll();
   requestAnimationFrame(loop);
+  if (link.has('play')) startPlay();
   // for checks from the browser console
   Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene, exportLevel, importLevel } });
 })();

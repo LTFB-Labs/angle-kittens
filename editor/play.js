@@ -144,6 +144,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
 export const SHARD_LIFE = 2.6;                 // seconds a shard stays before it is gone
 export const SHARD_FADE = 0.8;          // the last seconds it fades out
 const KITTEN_BIT = 0x0002;              // shards do not hit the kitten
+const FALL_STUN = 3;                    // metres (180 px, a third of the screen): landing this far below the flight's highest point stuns the kitten
 
 /**
  * A breakable thing breaks when one hit changes its speed by more than its strength (metres a second):
@@ -369,6 +370,7 @@ export function createKitten(pl, world, scene) {
     face: 1, grounded: false, support: null, airT: 0, running: false, runDist: 0, idleT: 0,
     emote: null, emoteT: 0, emoteAge: 0, jump: null, settle: 0, bounced: false,
     squash: 0, squashV: 0, score: 0,
+    top: start.y / PPM,                 // the highest point since the kitten left the ground (metres, smaller is higher)
   };
 
   const setEmote = (name, seconds) => { k.emote = name; k.emoteT = seconds; k.emoteAge = 0; k.idleT = 0; };
@@ -401,9 +403,8 @@ export function createKitten(pl, world, scene) {
     } else if (j.won) {
       setEmote('happy', 2.6);
     } else if (!j.hitThing && (rise > 0.6 || far > 1.2) && hasTarget) {
-      setEmote('crash', 0.45);
-      k.events.push({ type: 'miss', x: p.x * PPM, y: p.y * PPM });
-    } else {
+      k.events.push({ type: 'miss', x: p.x * PPM, y: p.y * PPM });   // a miss counts for the events, but only a high fall stuns
+    } else if (k.emote !== 'crash' && k.emote !== 'dizzy') {
       setEmote('proud', 1.3);
     }
   }
@@ -459,14 +460,16 @@ export function createKitten(pl, world, scene) {
       if (p.y < k.jump.apex) k.jump.apex = p.y;
     }
     if (k.running) k.runDist += Math.abs(v.x) * dt * PPM;
+    if (!k.grounded) k.top = Math.min(k.top, p.y);
     if (!was && k.grounded) {
       const impact = Math.max(0, vyBefore);
       k.squashV += Math.min(impact, 12) * 1.1;
       k.settle = 0;
       if (k.jump && k.jump.left) k.jump.landed = true;
       if (impact > 1.5) k.events.push({ type: 'land', impact, x: p.x * PPM, y: p.y * PPM + R });
-      if (!k.jump && impact > 8.5) setEmote('crash', 0.45);
+      if (p.y - k.top > FALL_STUN) setEmote('crash', 0.45);
     }
+    if (k.grounded) k.top = p.y;
     if (was && !k.grounded) k.bounced = (!k.jump || k.jump.landed) && v.y < -2;
     if (k.grounded && k.jump) {
       if (k.jump.left) {
@@ -523,7 +526,7 @@ export function createKitten(pl, world, scene) {
     body.setTransform(m(start.x, start.y), 0);
     body.setLinearVelocity({ x: 0, y: 0 });
     body.setAwake(true);
-    Object.assign(k, { emote: null, jump: null, idleT: 0, squash: 0, squashV: 0, bounced: false });
+    Object.assign(k, { emote: null, jump: null, idleT: 0, squash: 0, squashV: 0, bounced: false, top: start.y / PPM });
   };
 
   k.pos = () => { const p = body.getPosition(); return { x: p.x * PPM, y: p.y * PPM }; };
