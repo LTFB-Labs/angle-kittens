@@ -1,0 +1,946 @@
+{
+ "id": "nova-stsena",
+ "name": "Сцена",
+ "description": "",
+ "w": 2244,
+ "h": 540,
+ "color": "#20232a",
+ "background": "image-1795870664542",
+ "gravity": 9.5,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": true
+ },
+ "kitten": {
+  "x": 228.5,
+  "y": 124.7,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1
+ },
+ "placed": [
+  {
+   "id": "pjrepal",
+   "item": "masa",
+   "x": 791,
+   "y": 459.9,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pj2k70d",
+   "item": "kutiya",
+   "x": 611.9,
+   "y": 263.9,
+   "angle": -1.5,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pzyxrpd",
+   "item": "kutiya",
+   "x": 620.3,
+   "y": 405.8,
+   "angle": 0.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "puksjb3",
+   "item": "chasha",
+   "x": 1686.9,
+   "y": 256.4,
+   "angle": -5.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "p190e1a",
+   "item": "kutiya",
+   "x": 624.4,
+   "y": 334.7,
+   "angle": -0.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "poeat78",
+   "item": "bure",
+   "x": 484.8,
+   "y": 472.4,
+   "angle": 3.7,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pf2kf9k",
+   "item": "chasha",
+   "x": 490.8,
+   "y": 404.4,
+   "angle": 3.7,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "psm92n3",
+   "item": "masa",
+   "x": 1508.7,
+   "y": 445.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p811puj",
+   "item": "masa",
+   "x": 1862.3,
+   "y": 443.6,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pw62q71",
+   "item": "masa",
+   "x": 1678.8,
+   "y": 338.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pi0y6nh",
+   "item": "raft",
+   "x": 1955.9,
+   "y": 116.5,
+   "angle": 0,
+   "scale": 0.56,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pl7uszq",
+   "item": "raft",
+   "x": 1682.9,
+   "y": 96.5,
+   "angle": 0,
+   "scale": 0.61,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p9wji69",
+   "item": "kutiya",
+   "x": 1243.4,
+   "y": 475.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pfanoq4",
+   "item": "kutiya",
+   "x": 1429.1,
+   "y": 353.4,
+   "angle": -0.4,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pxk0h93",
+   "item": "chasha",
+   "x": 1644.7,
+   "y": 256.3,
+   "angle": -1.7,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "pk9knoy",
+   "item": "raft",
+   "x": 235.4,
+   "y": 194.9,
+   "angle": 0,
+   "scale": 0.64,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pm3a2ry",
+   "item": "kutiya",
+   "x": 624.3,
+   "y": 477.8,
+   "angle": 90.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pi4lvge",
+   "item": "bure",
+   "x": 184,
+   "y": 473.3,
+   "angle": 3.7,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "plo2wtd",
+   "item": "ribka",
+   "x": 897.3,
+   "y": 173.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "p74q7f4",
+   "item": "ribka",
+   "x": 1972.9,
+   "y": 46.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": true,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "pzft9lo",
+   "item": "chasha",
+   "x": 1666.3,
+   "y": 207.2,
+   "angle": 6.4,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ptj0hd8",
+   "item": "kutiya",
+   "x": 1421.8,
+   "y": 282.5,
+   "angle": -1.6,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "psiz3zw",
+   "item": "kutiya",
+   "x": 1401.3,
+   "y": 212.5,
+   "angle": -3.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pr40we3",
+   "item": "chasha",
+   "x": 1303.5,
+   "y": 483.5,
+   "angle": 35.6,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pa1068t",
+   "item": "chasha",
+   "x": 1352,
+   "y": 492.6,
+   "angle": 83.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p28va6j",
+   "item": "chasha",
+   "x": 1164.8,
+   "y": 493.4,
+   "angle": 82.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4tj5gb",
+   "item": "chasha",
+   "x": 2058.8,
+   "y": 490,
+   "angle": 82,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pv12qvg",
+   "item": "chasha",
+   "x": 2004.2,
+   "y": 482.1,
+   "angle": -22,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ppnf07j",
+   "item": "chasha",
+   "x": 2112,
+   "y": 491.8,
+   "angle": -79.4,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ps69h9e",
+   "item": "chasha",
+   "x": 2031.2,
+   "y": 455.4,
+   "angle": -7.6,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6y07zp",
+   "item": "chasha",
+   "x": 2108.8,
+   "y": 445.2,
+   "angle": 123.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pu4v3qb",
+   "item": "chasha",
+   "x": 2127.4,
+   "y": 416.7,
+   "angle": 103.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pfmuom6",
+   "item": "chasha",
+   "x": 2005.7,
+   "y": 415.2,
+   "angle": 77.2,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "podvahu",
+   "item": "chasha",
+   "x": 2071.8,
+   "y": 420,
+   "angle": 40.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ppj9a8c",
+   "item": "chasha",
+   "x": 1977.8,
+   "y": 382.3,
+   "angle": -42.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "piaaw69",
+   "item": "chasha",
+   "x": 2008.8,
+   "y": 368.8,
+   "angle": -23.5,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p60rofm",
+   "item": "chasha",
+   "x": 2183.4,
+   "y": 491.5,
+   "angle": -79.4,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "ppq3axp",
+   "item": "chasha",
+   "x": 2150.7,
+   "y": 461.2,
+   "angle": -150.1,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pnxpnrk",
+   "item": "chasha",
+   "x": 2217.6,
+   "y": 453.1,
+   "angle": -110,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pearh1g",
+   "item": "chasha",
+   "x": 2103.6,
+   "y": 381.1,
+   "angle": 88.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "plr2q4n",
+   "item": "chasha",
+   "x": 2052.2,
+   "y": 370.5,
+   "angle": -24.7,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6x5yip",
+   "item": "ribka",
+   "x": 1940.9,
+   "y": 335.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "p0heeqf",
+   "item": "ribka",
+   "x": 1939.3,
+   "y": 297.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "pdk3f46",
+   "item": "ribka",
+   "x": 1969.3,
+   "y": 243.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "pv2i89n",
+   "item": "ribka",
+   "x": 2046.8,
+   "y": 252.6,
+   "angle": 59,
+   "scale": 1.25,
+   "flip": false,
+   "pinned": true,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "pqhm1e7",
+   "item": "korniz-rozov",
+   "x": 606.9,
+   "y": 157.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pyxpnco",
+   "item": "stolche",
+   "x": 1049.4,
+   "y": 492.1,
+   "angle": -4.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pxgzyoy",
+   "item": "puf",
+   "x": 967.6,
+   "y": 483.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "paiiohd",
+   "item": "perdeta-rozovi",
+   "x": 2119.8,
+   "y": 167.9,
+   "angle": 0,
+   "scale": 1.4,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pxsis5o",
+   "item": "prezhda",
+   "x": 1717.7,
+   "y": 490.8,
+   "angle": 89.8,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pkhnngw",
+   "item": "sandak",
+   "x": 798.5,
+   "y": 367.5,
+   "angle": -1.6,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pph1xq2",
+   "item": "vaza-rozi",
+   "x": 799.7,
+   "y": 296,
+   "angle": 3.2,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "psxbwrc",
+   "item": "vaza-laleta",
+   "x": 1132.8,
+   "y": 475.2,
+   "angle": 42.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "pmi80wb",
+   "item": "vaza-lavandula",
+   "x": 681.1,
+   "y": 373.1,
+   "angle": 173.3,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "psg3vq0",
+   "item": "bure",
+   "x": 1421.5,
+   "y": 133.7,
+   "angle": 0.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "sei2l20",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     9.5,
+     516.6
+    ],
+    [
+     2235.3,
+     507.7
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  }
+ ],
+ "characters": [],
+ "overlays": [
+  {
+   "id": "h03zn35",
+   "kind": "item",
+   "item": "vrata-blok-lyav",
+   "x": 4.1,
+   "y": 514.3,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 0.332,
+   "sy": 0.357
+  },
+  {
+   "id": "hdve8bs",
+   "kind": "item",
+   "item": "vrata-blok-lyav",
+   "x": 1139.4,
+   "y": 504.8,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 0.442,
+   "sy": 0.434
+  },
+  {
+   "id": "h3jz66c",
+   "kind": "item",
+   "item": "vrata-greda-dolu",
+   "x": 579.1,
+   "y": 17.8,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 2.847,
+   "sy": 0.657
+  },
+  {
+   "id": "hrlvnx7",
+   "kind": "item",
+   "item": "vrata-greda-dolu",
+   "x": 566.4,
+   "y": 526.5,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 2.597,
+   "sy": 0.438
+  },
+  {
+   "id": "hmrqth2",
+   "kind": "item",
+   "item": "vrata-stalb-lyav",
+   "x": 22.5,
+   "y": 260,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 0.321,
+   "sy": 0.941
+  },
+  {
+   "id": "hmqjqah",
+   "kind": "item",
+   "item": "logo",
+   "x": 68.8,
+   "y": 63.4,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 0.562,
+   "sy": 0.585,
+   "angle": -13
+  },
+  {
+   "id": "h9wuoq3",
+   "kind": "item",
+   "item": "vrata-stalb-desen",
+   "x": 1148.1,
+   "y": 258.8,
+   "scale": 1,
+   "flip": false,
+   "character": null,
+   "u": 0.5,
+   "state": null,
+   "charFlip": false,
+   "charScale": 1,
+   "sx": 0.317,
+   "sy": 0.897
+  },
+  {
+   "id": "hi705o9",
+   "kind": "item",
+   "item": "raft-overlay",
+   "x": 1070.2,
+   "y": 103.8,
+   "scale": 0.55,
+   "flip": false,
+   "character": "pomoshtnik",
+   "u": 0.464,
+   "state": "sedi",
+   "charFlip": true,
+   "charScale": 1
+  }
+ ],
+ "camera": {
+  "x": 11.5,
+  "y": 0.2
+ },
+ "breakInOrder": true,
+ "onlyCurrentGoal": true,
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "n9orhmi",
+   "type": "act",
+   "who": "pomoshtnik",
+   "state": "say",
+   "args": {
+    "text": "Намери първата чаша и я счупи. "
+   },
+   "wait": true,
+   "next": {
+    "id": "nnillzx",
+    "type": "wait",
+    "branches": [
+     {
+      "event": {
+       "kind": "goal",
+       "id": "puksjb3"
+      },
+      "next": {
+       "id": "nebakhp",
+       "type": "act",
+       "who": "pomoshtnik",
+       "state": "raduva",
+       "args": {
+        "text": "",
+        "seconds": 1
+       },
+       "wait": true,
+       "next": {
+        "id": "ny7j36a",
+        "type": "act",
+        "who": "pomoshtnik",
+        "state": "say",
+        "args": {
+         "text": "Хайде сега на ред е следващата!"
+        },
+        "wait": true,
+        "next": {
+         "id": "nkjijhl",
+         "type": "wait",
+         "branches": [
+          {
+           "event": {
+            "kind": "goal",
+            "id": "pf2kf9k"
+           },
+           "next": {
+            "id": "nlh1xry",
+            "type": "act",
+            "who": "pomoshtnik",
+            "state": "say",
+            "args": {
+             "text": "И остава последната от комплекта на Карън. Накарай я да плаче!"
+            },
+            "wait": true,
+            "next": {
+             "id": "nwg2h63",
+             "type": "wait",
+             "branches": [
+              {
+               "event": {
+                "kind": "goal",
+                "id": "pxk0h93"
+               },
+               "next": {
+                "id": "n81onv4",
+                "type": "act",
+                "who": "pomoshtnik",
+                "state": "raduva",
+                "args": {
+                 "text": "",
+                 "seconds": 1.5
+                },
+                "wait": true,
+                "next": {
+                 "id": "nnp18q2",
+                 "type": "done"
+                }
+               }
+              },
+              {
+               "event": {
+                "kind": "break",
+                "id": "",
+                "item": "chasha"
+               },
+               "next": {
+                "id": "nbdsle5",
+                "type": "act",
+                "who": "pomoshtnik",
+                "state": "raduva",
+                "args": {
+                 "text": "",
+                 "seconds": 2
+                },
+                "wait": true,
+                "next": null
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "event": {
+            "kind": "break",
+            "id": "",
+            "item": "chasha"
+           },
+           "next": {
+            "id": "n3pw1yu",
+            "type": "act",
+            "who": "pomoshtnik",
+            "state": "raduva",
+            "args": {
+             "text": "",
+             "seconds": 2
+            },
+            "wait": true,
+            "next": null
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "event": {
+       "kind": "break",
+       "id": "",
+       "item": "chasha"
+      },
+      "next": {
+       "id": "nb1u49b",
+       "type": "act",
+       "who": "pomoshtnik",
+       "state": "raduva",
+       "args": {
+        "text": "",
+        "seconds": 2
+       },
+       "wait": true,
+       "next": null
+      }
+     }
+    ]
+   }
+  }
+ }
+}
