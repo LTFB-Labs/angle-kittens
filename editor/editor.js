@@ -2412,6 +2412,100 @@ function drawItemAt(it, x, y, angleRad, scale, flip) {
 }
 
 /** A star above every target, so it is clear what the kitten is after: yellow to land on, orange to break. */
+/** In play, the goals that glow: the one whose turn it is, or every open goal when they are not in order. */
+function goalGlows() {
+  const k = sim?.kitten;
+  const out = new Set();
+  if (!k) return out;
+  const inOrder = scene.goalsInOrder !== false;
+  const cur = k.current();
+  for (const g of goalsOf(scene)) {
+    if (k.won.has(g.id) || k.lost.has(g.id) || (inOrder && g.id !== cur) || hiddenIds.has(g.id)) continue;
+    out.add(g.id);
+  }
+  return out;
+}
+/**
+ * A beam of light from a goal's bottom edge upward, so it shows as much as the glowing bonuses: golden for landing
+ * on it, orange for breaking it. `part` 'back' is the beam behind the goal; 'front' is the bright spot at its base and
+ * the sparks that rise through it and fade. It pulses.
+ */
+function drawGoalGlow(id, part) {
+  const g = goalsOf(scene).find((x) => x.id === id);
+  if (!g) return;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let top = Infinity;
+  let y = -Infinity;
+  if (g.solid) {
+    for (const [px, py] of g.solid.points) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); y = Math.max(y, py); top = Math.min(top, py); }
+  } else {
+    const e = sim.bodies.find((b) => b.placed.id === g.id);
+    if (!e) return;
+    for (let f = e.body.getFixtureList(); f; f = f.getNext()) {
+      const box = f.getAABB(0);
+      x0 = Math.min(x0, box.lowerBound.x * PPM);
+      x1 = Math.max(x1, box.upperBound.x * PPM);
+      top = Math.min(top, box.lowerBound.y * PPM);
+      y = Math.max(y, box.upperBound.y * PPM);
+    }
+  }
+  if (!Number.isFinite(x0)) return;
+  const cx = (x0 + x1) / 2;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+  const half = clamp((x1 - x0) * 0.36, 12, 36);           // the beam's half width
+  const tall = (y - top) + 90 + pulse * 20;              // up well past the goal's top
+  const color = g.kind === 'break' ? '255,130,30' : '255,206,70';
+  ctx.save();
+  if (part === 'back') {
+    // the beam: brightest at the base and in the middle, fading upward and to its edges
+    ctx.translate(cx, y);
+    ctx.beginPath();
+    ctx.rect(-half * 2.2, -tall, half * 4.4, tall + 2);
+    ctx.clip();
+    ctx.scale(1, tall / (half * 2.2));
+    const beam = ctx.createRadialGradient(0, 0, 0, 0, 0, half * 2.2);
+    beam.addColorStop(0, `rgba(255,250,225,${0.75 + 0.25 * pulse})`);
+    beam.addColorStop(0.2, `rgba(${color},${0.7 + 0.25 * pulse})`);
+    beam.addColorStop(0.55, `rgba(${color},${0.28 + 0.15 * pulse})`);
+    beam.addColorStop(1, `rgba(${color},0)`);
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.arc(0, 0, half * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.globalCompositeOperation = 'lighter';
+    // the bright spot at the base
+    const r = half * 1.4 + pulse * 4;
+    const spot = ctx.createRadialGradient(cx, y, 0, cx, y, r);
+    spot.addColorStop(0, `rgba(255,252,235,${0.7 + 0.3 * pulse})`);
+    spot.addColorStop(0.35, `rgba(${color},${0.45 + 0.2 * pulse})`);
+    spot.addColorStop(1, `rgba(${color},0)`);
+    ctx.fillStyle = spot;
+    ctx.beginPath();
+    ctx.ellipse(cx, y, r * 1.3, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // sparks: each rises from the base through the beam, swaying a little, and fades (no state: from time)
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const t = (time * 0.38 + i / n + (i * 0.37) % 0.11) % 1;
+      const sx = cx + Math.sin(i * 12.9898 + time * 1.4) * half * 0.9;
+      const sy = y - t * tall * 0.95;
+      const a = Math.sin(Math.PI * t) * (0.55 + 0.45 * ((i * 7) % 3) / 2);
+      const sr = 2 + ((i * 5) % 3) * 0.8;
+      const dot = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 3);
+      dot.addColorStop(0, `rgba(255,250,220,${a})`);
+      dot.addColorStop(0.4, `rgba(${color},${a * 0.7})`);
+      dot.addColorStop(1, `rgba(${color},0)`);
+      ctx.fillStyle = dot;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawTargetStars() {
   const play = mode === 'play' && sim;
   const r = play ? 13 : 11 / T.z;
@@ -2937,8 +3031,11 @@ function draw(dt) {
   drawBackground();
 
   if (mode === 'play' && sim) {
+    const glows = goalGlows();
+    for (const id of glows) if (!sim.bodies.some((b) => b.placed.id === id)) { drawGoalGlow(id, 'back'); drawGoalGlow(id, 'front'); }   // a goal line
     for (const { body, placed, item, nail } of sim.bodies) {
       if (hiddenIds.has(placed.id)) continue;
+      if (glows.has(placed.id)) drawGoalGlow(placed.id, 'back');   // the beam right behind the goal, over what it stands on
       const p = body.getPosition();
       if (placed.bonus) {
         ctx.save();
@@ -2949,6 +3046,7 @@ function draw(dt) {
         continue;
       }
       drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip);
+      if (glows.has(placed.id)) drawGoalGlow(placed.id, 'front');   // the spot at its base and the sparks, in front
       if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
       if (opts.bodies && placed.interactive !== false) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }

@@ -85,7 +85,7 @@
    "scale": 1,
    "flip": false,
    "pinned": false,
-   "target": "break"
+   "target": false
   },
   {
    "id": "po8tqha",
@@ -96,7 +96,7 @@
    "scale": 1.6,
    "flip": false,
    "pinned": false,
-   "target": "break"
+   "target": false
   },
   {
    "id": "pn93srf",
@@ -329,7 +329,7 @@
    "scale": 1,
    "flip": false,
    "pinned": false,
-   "target": false
+   "target": "break"
   },
   {
    "id": "pnhuat8",
