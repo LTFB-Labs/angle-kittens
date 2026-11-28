@@ -293,8 +293,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 .tip-mark { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; background: var(--soft); color: var(--muted); font: 600 10px/1 Inter, system-ui, sans-serif; font-style: normal; vertical-align: 1px; }
 
 /* ---------- the right panel's tabs */
-.tabs { display: flex; gap: 4px; padding: 4px; background: var(--soft); border-radius: 14px; margin-bottom: 16px; flex: none; }
-.tab { flex: 1; height: 34px; padding: 0 4px; border: 0; border-radius: 10px; background: transparent; font-weight: 600; font-size: 13px; color: var(--muted); }
+.tabs { display: flex; gap: 2px; padding: 4px; background: var(--soft); border-radius: 14px; margin-bottom: 16px; flex: none; }
+.tab { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 3px; border: 0; border-radius: 10px; background: transparent; font-weight: 600; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .tab.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(20, 20, 60, .12); }
 .tab-body[hidden] { display: none; }
 .tab-body.props h3 { margin-right: 0; }
@@ -314,6 +314,28 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 .overlay-row svg { width: 18px; height: 18px; color: #6c5cff; flex: none; }
 .overlay-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay-row small { color: var(--muted); font-weight: 500; }
+
+/* ---------- the tasks tab */
+.place-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.place-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.place-row.on { border-color: var(--accent, #4b32ff); box-shadow: 0 0 0 2px rgba(75, 50, 255, .15); }
+.place-row .goal-name { flex: 1; }
+.place-row small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.place-row button:last-child { width: 28px; height: 28px; padding: 0; }
+.task-card { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.task-card.on { border-color: #ffb27a; box-shadow: 0 0 0 2px rgba(240, 102, 28, .15); }
+.task-head { display: flex; align-items: center; gap: 8px; }
+.task-head b { flex: 1; }
+.task-head .goal-num { background: #ff8a3d; color: #fff; }
+.task-sec { display: flex; flex-direction: column; gap: 6px; }
+.task-sec > small { font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.task-sec.yes > small { color: #1f8a50; }
+.task-sec.no > small { color: #c2410c; }
+.task-sec .field { margin: 0; }
+.task-sec .pair .field > span:empty { display: none; }
+.task-sec textarea { min-height: 44px; }
+.task-sec .hint { margin: 0; }
+.tab-body button.wide { width: 100%; margin: 0 0 14px; }
 
 /* ---------- the goals tab */
 .goal-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; }
@@ -372,6 +394,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 .fl-box.wait { border-color: #ffb23f; background: #fff8ea; flex-direction: row; align-items: baseline; gap: 8px; width: auto; padding-right: 34px; }
 .fl-box.if { border-color: #ff7aa8; background: #fff1f6; }
 .fl-box.show { border-color: #9bd0ff; background: #f0f8ff; }
+.fl-box.tasks { border-color: #ffb27a; background: #fff6ee; }
 .fl-box select, .fl-box input, .fl-box textarea, .fl-when select, .fl-when input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-width: 0; }
 .fl-box textarea { resize: vertical; width: 100%; box-sizing: border-box; }
 .fl-line2 { display: flex; gap: 6px; align-items: center; padding-right: 20px; }

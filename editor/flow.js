@@ -9,6 +9,7 @@
 //   { type: 'wait', branches: [{ event, next }] }         waits for the first of these events
 //   { type: 'if', cond, yes, no }                        a condition, two branches
 //   { type: 'show', target, visible, next }              shows or hides a placed thing or character (by id)
+//   { type: 'tasks', next }                               the game tasks run (tasks.js); the flow goes on after the last one
 //   { type: 'done' }                                      the level is done
 // event: { kind: 'goal' (goal id or any) | 'miss' | 'break' (thing id, or any of an item, or any) | 'bonus' | 'bonuses' | 'time',
 //          id, item, seconds }
@@ -53,6 +54,7 @@ export function createRunner(root, facts) {
   let misses = 0;
   let over = false;
   const held = [];                      // events that came while a line was being read: handled when it ends
+  let tasksAt = null;                   // the "tasks" box the flow stopped at, until the tasks are done
 
   function test(c) {
     if (!c) return false;
@@ -99,6 +101,11 @@ export function createRunner(root, facts) {
           waiting = n;
           waited = 0;
           return;
+        case 'tasks':
+          out.push({ type: 'tasks' });
+          tasksAt = n;
+          waiting = null;
+          return;
         case 'done':
           out.push({ type: 'done' });
           over = true;
@@ -135,8 +142,9 @@ export function createRunner(root, facts) {
     get waiting() { return waiting; },
     get over() { return over; },
     start() { go(root); },
-    /** An event of the level: { type: 'goal' | 'miss' | 'break' | 'bonus', id, item (what broke: its library item) }. */
+    /** An event of the level: { type: 'goal' | 'miss' | 'break' | 'bonus' | 'tasksDone', id, item (what broke: its library item) }. */
     handle(ev) {
+      if (ev.type === 'tasksDone') { const n = tasksAt; tasksAt = null; if (n) go(n.next); return; }
       if (ev.type === 'miss') misses++;
       if (pause > 0) { held.push(ev); return; }
       take(ev);

@@ -8,6 +8,7 @@ import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, 
 import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
+import { INPUTS, CONDS, angleRange, solveJump, createTaskRunner } from './tasks.js';
 
 const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js)
 const DATA = '../scenes/';
@@ -426,6 +427,7 @@ function selected() {
   if (sel.kind === 'actor') return scene.characters.find((a) => a.id === sel.id) || null;
   if (sel.kind === 'character') return library.characters.find((c) => c.id === sel.id) || null;
   if (sel.kind === 'overlay') return overlayOf(sel.id);
+  if (sel.kind === 'place') return placeOf(sel.id);
   if (sel.kind === 'scene') return scene;
   return null;
 }
@@ -624,6 +626,7 @@ function renderRight() {
   box.innerHTML = '';
   if (rightTab === 'scene') scenePanel(box);
   else if (rightTab === 'overlays') overlaysTab(box);
+  else if (rightTab === 'tasks') tasksPanel(box);
   else goalsPanel(box);
   icons(box);
 }
@@ -683,6 +686,7 @@ function renderPanel() {
   else if (sel.kind === 'actor') actorPanel(thing);
   else if (sel.kind === 'character') characterPanel(thing);
   else if (sel.kind === 'overlay') overlayPanel(thing);
+  else if (sel.kind === 'place') placePanel(thing);
   icons(panel);
 }
 
@@ -887,6 +891,253 @@ function goalsPanel(box) {
       ? 'Нова цел: избери предмет, линия или форма в сцената и в свойствата му сложи „Цел за котето“.'
       : 'Още няма цели. Избери предмет, линия или форма в сцената и в свойствата му сложи „Цел за котето“.'),
   );
+}
+
+// ---------------------------------------------------------------- game tasks (tasks.js): a helper asks for an angle, a right one sends the kitten to a place
+/** Places and jump paths are shown and edited only while the tasks tab is open. */
+const tasksEditable = () => mode !== 'play' && rightTab === 'tasks';
+/** The step whose jump is drawn bold: the card last touched in the tab. */
+let taskFocus = 0;
+const placeOf = (id) => (scene.places || []).find((p) => p.id === id) || null;
+const placeName = (spot) => `Място ${(scene.places || []).indexOf(spot) + 1}`;
+const kittenR = () => 28 * (scene.kitten.size || 1);
+/** Does the events have a "tasks" box? Without one the tasks start with the level. */
+function hasTasksBox(n) {
+  if (!n) return false;
+  if (n.type === 'tasks') return true;
+  if (n.type === 'wait') return n.branches.some((b) => hasTasksBox(b.next));
+  if (n.type === 'if') return hasTasksBox(n.yes) || hasTasksBox(n.no);
+  return hasTasksBox(n.next);
+}
+/** A new place where the kitten can be sent: in the middle of what the editor shows, or at (x, y). */
+function addPlace(at = null) {
+  const c = at || toWorld(canvas.clientWidth / 2, canvas.clientHeight / 2);
+  // a new one beside the others that stand there already
+  let x = c.x;
+  while ((scene.places || []).some((p) => Math.abs(p.x - x) < 40 && Math.abs(p.y - c.y) < 40)) x += 80;
+  const spot = { id: uid('pl'), x: Math.round(clamp(x, 0, scene.w)), y: Math.round(clamp(c.y, 0, scene.h)) };
+  change('place-add', () => { (scene.places ||= []).push(spot); });
+  return spot;
+}
+function removePlace(id) {
+  change('place-del', () => {
+    scene.places = (scene.places || []).filter((p) => p.id !== id);
+    for (const t of scene.tasks || []) if (t.yes?.place === id) t.yes.place = '';
+  });
+}
+/** A representative angle for a condition: what the path in the editor is drawn with. */
+function sampleAngle(cond) {
+  const c = cond || { kind: 'acute' };
+  if (c.kind === 'acute') return 45;
+  if (c.kind === 'obtuse') return 135;
+  if (c.kind === 'right') return 90;
+  if (c.kind === 'range') return ((c.min ?? 0) + (c.max ?? 180)) / 2;
+  return c.value ?? 45;
+}
+/** Where the kitten stands (its centre) before step i: the last place an earlier step sent it to, else its start. */
+function taskStart(i) {
+  for (let j = i - 1; j >= 0; j--) {
+    const spot = placeOf(scene.tasks?.[j]?.yes?.place);
+    if (spot) return { x: spot.x, y: spot.y - kittenR() };
+  }
+  return { x: scene.kitten.x, y: scene.kitten.y };
+}
+/** The jump of step i at this angle (the one the game would take): { from, to, angle, speed, own } or null. */
+function taskJump(i, angle) {
+  const t = scene.tasks?.[i];
+  const spot = placeOf(t?.yes?.place);
+  if (!spot) return null;
+  const from = taskStart(i);
+  const to = { x: spot.x, y: spot.y - kittenR() };
+  const j = solveJump(angle, (to.x - from.x) / PPM, (from.y - to.y) / PPM, scene.gravity ?? 14, angleRange(t.cond));
+  return j && { ...j, from, to };
+}
+
+function newTask() {
+  const who = defaultSpeaker();
+  return { id: uid('t'), input: 'angle', ask: { who, text: '' }, cond: { kind: 'acute' }, yes: { who, state: SAY, text: 'Браво!', place: '' }, no: { who, state: SAY, text: 'Опитай пак.' } };
+}
+/** The tasks tab: the places, then the steps in order. */
+function tasksPanel(box) {
+  const s = scene;
+  const tasks = s.tasks || [];
+  const places = s.places || [];
+  const names = flowNames();
+  const edit = (key, fn, redraw = false) => { change('task-' + key, fn); if (redraw) renderRight(); };
+  const move = (i, d) => {
+    const j = i + d;
+    if (j < 0 || j >= tasks.length) return;
+    edit('move', () => { [tasks[i], tasks[j]] = [tasks[j], tasks[i]]; }, true);
+    taskFocus = j;
+  };
+  /** who + state (+ text or seconds) of a response; `ask` only says */
+  const doer = (r, key, ask = false) => {
+    const a = r.who === NARRATOR ? null : speakerById(r.who);
+    const ch = a && charOf(a);
+    const states = [[SAY, 'казва'], ...(ch ? ch.states.map((st) => [st.id, st.name]) : [])];
+    const whoSel = field('', r.who, (v) => edit(key + 'who', () => { r.who = v; if (v === NARRATOR) r.state = SAY; }, true), { kind: 'select', options: names.who });
+    const row = [whoSel];
+    if (!ask) row.push(field('', r.state || SAY, (v) => edit(key + 'st', () => { r.state = v; }, true), { kind: 'select', options: states }));
+    const out = [h('div', { class: 'pair' }, ...row)];
+    if (ask || (r.state || SAY) === SAY) {
+      const t = h('textarea', { rows: 2, placeholder: ask ? 'какво иска, напр. „Направи остър ъгъл“' : 'какво казва' }, r.text || '');
+      t.addEventListener('input', () => edit(key + 'text', () => { r.text = t.value; }));
+      out.push(t);
+    } else {
+      out.push(field('за секунди (0 = остава така)', r.seconds || 0, (v) => edit(key + 'sec', () => { r.seconds = Math.max(0, v); }), { min: 0, step: 0.5 }));
+    }
+    return out;
+  };
+  const condFields = (t) => {
+    const c = t.cond || (t.cond = { kind: 'acute' });
+    const out = [field('Условие', c.kind, (v) => edit('cond', () => {
+      t.cond = v === 'range' ? { kind: v, min: 30, max: 60 } : v === 'exact' ? { kind: v, value: 45, tol: 3 } : v === 'right' ? { kind: v, tol: 1 } : { kind: v };
+    }, true), { kind: 'select', options: CONDS })];
+    if (c.kind === 'range') out.push(h('div', { class: 'pair' },
+      field('от', c.min ?? 0, (v) => edit('cmin', () => { c.min = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' }),
+      field('до', c.max ?? 180, (v) => edit('cmax', () => { c.max = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' })));
+    if (c.kind === 'exact') out.push(h('div', { class: 'pair' },
+      field('ъгъл', c.value ?? 45, (v) => edit('cval', () => { c.value = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1 }),
+      field('± допуск', c.tol ?? 3, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 45); }), { min: 0, max: 45, step: 1 })));
+    if (c.kind === 'right') out.push(field('± допуск', c.tol ?? 1, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 20); }), { min: 0, max: 20, step: 1 }));
+    return out;
+  };
+  const placeOptions = [['', 'остава на място'], ...places.map((spot) => [spot.id, placeName(spot)]), ['+', '+ ново място…']];
+  const cards = tasks.map((t, i) => {
+    const j = taskJump(i, sampleAngle(t.cond));
+    const where = !t.yes?.place ? '' : !placeOf(t.yes.place) ? 'мястото го няма' : j ? `скача под ${Math.round(j.angle)}°${j.own ? '' : ' (най-близкият ъгъл, който стига дотам)'}` : 'не може да стигне дотам';
+    const card = h('div', { class: 'task-card' + (i === taskFocus ? ' on' : '') },
+      h('div', { class: 'task-head' },
+        h('span', { class: 'goal-num' }, String(i + 1)),
+        h('b', {}, 'Задача'),
+        h('span', { class: 'goal-moves' },
+          h('button', { type: 'button', title: 'По-рано', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+          h('button', { type: 'button', title: 'По-късно', disabled: i === tasks.length - 1, onclick: () => move(i, 1) }, '↓'),
+          h('button', { type: 'button', title: 'Махни задачата', onclick: () => { edit('del', () => { tasks.splice(i, 1); }, true); taskFocus = Math.max(0, Math.min(taskFocus, tasks.length - 1)); } }, icon('x')))),
+      h('div', { class: 'task-sec' }, h('small', {}, 'Иска от играча'), ...doer(t.ask || (t.ask = { who: defaultSpeaker(), text: '' }), 'ask', true)),
+      h('div', { class: 'task-sec' },
+        field('Играчът дава', t.input || 'angle', (v) => edit('input', () => { t.input = v; }), { kind: 'select', options: INPUTS }),
+        ...condFields(t)),
+      h('div', { class: 'task-sec yes' }, h('small', {}, 'Ако да'), ...doer(t.yes || (t.yes = { who: defaultSpeaker(), state: SAY, text: '' }), 'yes'),
+        field('Котето скача до', t.yes.place || '', (v) => {
+          if (v === '+') { const spot = addPlace(); t.yes.place = spot.id; renderRight(); return; }
+          edit('place', () => { t.yes.place = v; }, true);
+        }, { kind: 'select', options: placeOptions }),
+        where ? h('p', { class: 'hint' }, where) : null),
+      h('div', { class: 'task-sec no' }, h('small', {}, 'Ако не'), ...doer(t.no || (t.no = { who: defaultSpeaker(), state: SAY, text: '' }), 'no')));
+    // the card being filled in is the one whose jump is drawn bold
+    card.addEventListener('pointerdown', () => { if (taskFocus !== i) { taskFocus = i; for (const el of box.querySelectorAll('.task-card')) el.classList.toggle('on', el === card); } }, true);
+    card.addEventListener('focusin', () => { taskFocus = i; for (const el of box.querySelectorAll('.task-card')) el.classList.toggle('on', el === card); });
+    return card;
+  });
+  const starts = hasTasksBox(s.flow) ? 'Задачите тръгват, когато събитията стигнат кутията „Задачите“, и след последната събитията продължават.' : 'Задачите тръгват с нивото (в събитията няма кутия „Задачите“).';
+  box.append(
+    h('h3', {}, 'Задачи'),
+    h('p', { class: 'hint' }, 'Помощникът иска нещо от играча (ъгъл с лапичката). Ако е вярно, той казва нещо и котето скача до избраното място; ако не, казва друго и чака нов опит. След последната задача играчът управлява котето сам. ' + starts),
+    h('h3', {}, 'Места'),
+    places.length
+      ? h('div', { class: 'place-list' }, places.map((spot) => h('div', { class: 'place-row' + (sel?.kind === 'place' && sel.id === spot.id ? ' on' : '') },
+        h('button', { type: 'button', class: 'goal-name', title: 'Избери в сцената', onclick: () => select({ kind: 'place', id: spot.id }) }, placeName(spot)),
+        h('small', {}, `${spot.x}, ${spot.y}`),
+        h('button', { type: 'button', title: 'Махни мястото', onclick: () => { removePlace(spot.id); if (sel?.kind === 'place' && sel.id === spot.id) select(null); else renderRight(); } }, icon('x')))))
+      : h('p', { class: 'hint' }, 'Място е точка, където котето застава след верен отговор. Влачи го в сцената.'),
+    h('button', { type: 'button', class: 'wide', onclick: () => { const spot = addPlace(); select({ kind: 'place', id: spot.id }); } }, icon('map'), 'Място'),
+    h('h3', {}, 'Стъпки'),
+    ...cards,
+    h('button', { type: 'button', class: 'wide primary', onclick: () => { edit('add', () => { (s.tasks ||= []).push(newTask()); }); taskFocus = (s.tasks || []).length - 1; renderRight(); } }, icon('plus'), 'Задача'),
+  );
+}
+/** A place in the inspector: where it is. */
+function placePanel(spot) {
+  panel.append(
+    h('h3', {}, placeName(spot)),
+    h('div', { class: 'pair' },
+      field('X', spot.x, (v) => change('plx', () => { spot.x = Math.round(v); })),
+      field('Y', spot.y, (v) => change('ply', () => { spot.y = Math.round(v); }))),
+    h('p', { class: 'hint' }, 'Тук застава котето (точката е под краката му), когато задача го прати. Влачи го в сцената.'),
+  );
+}
+
+/** Places and the steps' jumps (edit mode, tasks tab): every step faint, the one being filled in bold with the spread of its angles. */
+function drawTaskPaths() {
+  const R = kittenR();
+  const g = scene.gravity ?? 14;
+  const path = (j) => {
+    const a = (j.angle * Math.PI) / 180;
+    const vx = Math.cos(a) * j.speed;
+    const vy = Math.sin(a) * j.speed;
+    const dx = (j.to.x - j.from.x) / PPM;
+    const tEnd = Math.abs(dx) < 0.03 ? vy / g : dx / vx;
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = (tEnd * i) / 40;
+      pts.push([j.from.x + vx * t * PPM, j.from.y - (vy * t - (g * t * t) / 2) * PPM]);
+    }
+    return pts;
+  };
+  const stroke = (pts, width, color, dash = []) => {
+    ctx.setLineDash(dash);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  (scene.tasks || []).forEach((t, i) => {
+    const on = i === taskFocus;
+    const j = taskJump(i, sampleAngle(t.cond));
+    if (!j) return;
+    if (on) {
+      // the band the kitten's body sweeps: what it can knock over on the way
+      stroke(path(j), 2 * R, 'rgba(255,138,61,.16)');
+      // the spread: the paths at the ends of the angles the step accepts
+      const [lo, hi] = angleRange(t.cond);
+      for (const a of [lo, hi]) { const e = taskJump(i, a); if (e && Math.abs(e.angle - j.angle) > 0.5) stroke(path(e), 1.5 / T.z, 'rgba(240,102,28,.55)', [4 / T.z, 4 / T.z]); }
+    }
+    stroke(path(j), (on ? 3 : 1.5) / T.z, on ? '#f0661c' : 'rgba(240,102,28,.4)', on ? [] : [6 / T.z, 5 / T.z]);
+    // the angle it leaves at, beside where it starts
+    ctx.setLineDash([]);
+    ctx.font = `600 ${12 / T.z}px system-ui, sans-serif`;
+    ctx.fillStyle = on ? '#c2410c' : 'rgba(194,65,12,.6)';
+    ctx.fillText(`${i + 1}: ${Math.round(j.angle)}°`, j.from.x + 10 / T.z, j.from.y - R - 6 / T.z);
+  });
+  // the places: a pin at the feet and the kitten's outline where it will stand
+  (scene.places || []).forEach((spot, i) => {
+    const on = sel?.kind === 'place' && sel.id === spot.id;
+    ctx.setLineDash([4 / T.z, 3 / T.z]);
+    ctx.lineWidth = (on ? 2 : 1.2) / T.z;
+    ctx.strokeStyle = on ? '#4b32ff' : 'rgba(75,50,255,.5)';
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y - R, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const r = 11 / T.z;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? '#4b32ff' : '#7b68ff';
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${12 / T.z}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), spot.x, spot.y + 0.5 / T.z);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+  });
+  ctx.restore();
+}
+/** The place under the point (its pin or its kitten outline). */
+function placeHit(pt, tol) {
+  const R = kittenR();
+  const all = scene.places || [];
+  for (let i = all.length - 1; i >= 0; i--) {
+    const spot = all[i];
+    if (Math.hypot(pt.x - spot.x, pt.y - spot.y) < 11 / T.z + tol || Math.hypot(pt.x - spot.x, pt.y - (spot.y - R)) < R) return spot;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- characters: a library of animated characters with states
@@ -1370,6 +1621,7 @@ function drawBubbles(ox, oy, sw, sh) {
     else { x = bottom.x - w / 2; y = bottom.y + 18; tail = -1; }
     x = clamp(x, ox + 8, ox + sw - 8 - w);
     y = clamp(y, oy + 8, oy + sh - 8 - hh);
+    b.box = { x, y, w, h: hh };                          // where it is, for a click that hides it
     ctx.fillStyle = top ? '#ffffff' : '#fff6d8';
     ctx.strokeStyle = top ? '#2b2050' : '#c99a2e';
     ctx.lineWidth = 2.5;
@@ -1400,6 +1652,8 @@ function drawBubbles(ox, oy, sw, sh) {
 }
 function cameraPanel() {
   const c = cameraOf();
+  const vig = vignetteOf();
+  const glow = kittenLightOf();
   panel.append(
     h('h3', {}, 'Камера'),
     h('div', { class: 'pair' },
@@ -1409,7 +1663,64 @@ function cameraPanel() {
     scene.camera
       ? h('button', { type: 'button', class: 'pill-btn', onclick: () => change('cam-auto', () => { delete scene.camera; renderPanel(); }) }, 'Около котето')
       : h('p', { class: 'hint' }, 'Сега рамката стои около котето.'),
+    h('hr'),
+    h('h4', {}, 'Тъмни краища'),
+    field('Сила', vig.strength, (v) => change('vig-s', () => setVignette({ strength: v })),
+      { tip: 'Колко потъмняват краищата на екрана, за да гледа окото към средата: 0 никак.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Радиус', vig.radius, (v) => change('vig-r', () => setVignette({ radius: v })),
+      { tip: 'Колко голяма е светлата среда: малко потъмнява почти целия екран, много само самите краища.', kind: 'range', min: 0.05, max: 0.95, step: 0.05 }),
+    h('h4', {}, 'Светлина около котето'),
+    field('Сила', glow.strength, (v) => change('kl-s', () => setKittenLight({ strength: v })),
+      { tip: 'Колко светло е около котето, където и да отиде: 0 никак.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Размер', glow.size, (v) => change('kl-r', () => setKittenLight({ size: v })),
+      { tip: 'Колко далеч от котето стига светлината, в пиксели на сцената.', kind: 'range', min: 40, max: 500, step: 10, suffix: ' px' }),
   );
+}
+/** Light around the kitten: strength 0 (none) to 1, size = how far it reaches (scene pixels). */
+const KITTEN_LIGHT = { strength: 0, size: 160 };
+const kittenLightOf = () => ({ ...KITTEN_LIGHT, ...(scene.kittenLight || {}) });
+function setKittenLight(next) {
+  const v = { ...kittenLightOf(), ...next };
+  if (!v.strength) delete scene.kittenLight; else scene.kittenLight = v;
+}
+/** Draws the light around the kitten (at x, y), inside the camera's view c. */
+function drawKittenLight(x, y, c) {
+  const { strength, size } = kittenLightOf();
+  if (!strength) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, size);
+  g.addColorStop(0, `rgba(255,244,214,${strength * 0.9})`);
+  g.addColorStop(0.45, `rgba(255,236,190,${strength * 0.45})`);
+  g.addColorStop(1, 'rgba(255,236,190,0)');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(c.x, c.y, c.w, c.h);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = g;
+  ctx.fillRect(x - size, y - size, size * 2, size * 2);
+  ctx.restore();
+}
+/** Dark edges over what the camera sees: strength 0 (none) to 1, radius = how far out the light middle reaches. */
+const VIGNETTE = { strength: 0, radius: 0.4 };
+const vignetteOf = () => ({ ...VIGNETTE, ...(scene.vignette || {}) });
+function setVignette(next) {
+  const v = { ...vignetteOf(), ...next };
+  if (!v.strength) delete scene.vignette; else scene.vignette = v;
+}
+/** Draws the dark edges over the camera's view c (scene pixels). */
+function drawVignette(c) {
+  const { strength, radius } = vignetteOf();
+  if (!strength) return;
+  const cx = c.x + c.w / 2;
+  const cy = c.y + c.h / 2;
+  const r = Math.hypot(c.w, c.h) / 2;
+  const g = ctx.createRadialGradient(cx, cy, r * radius, cx, cy, r);
+  g.addColorStop(0, 'rgba(15,10,25,0)');
+  g.addColorStop(1, `rgba(15,10,25,${strength * 0.85})`);
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.fillRect(c.x, c.y, c.w, c.h);
+  ctx.restore();
 }
 
 function itemPanel(it) {
@@ -1538,6 +1849,7 @@ function duplicate() {
 function removeSelected() {
   if (!sel) return;
   if (sel.kind === 'item') { const it = selected(); if (it) deleteItem(it); return; }
+  if (sel.kind === 'place') { removePlace(sel.id); select(null); return; }
   if (sel.kind !== 'placed' && sel.kind !== 'solid' && sel.kind !== 'actor' && sel.kind !== 'overlay') return;
   pushUndo();
   if (sel.kind === 'overlay') scene.overlays = scene.overlays.filter((e) => e.id !== sel?.id);
@@ -1754,6 +2066,14 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
+  // the places of the tasks (only while their tab is open)
+  const spot = tasksEditable() ? placeHit(pt, tol) : null;
+  if (spot) {
+    if (sel?.kind !== 'place' || sel.id !== spot.id) select({ kind: 'place', id: spot.id });
+    pushUndo();
+    drag = { type: 'place', spot, dx: pt.x - spot.x, dy: pt.y - spot.y };
+    return;
+  }
   // the overlays lie over everything (only while its tab is open)
   const c0 = cameraOf();
   const q = { x: pt.x - c0.x, y: pt.y - c0.y };     // the point on the game's screen
@@ -1864,6 +2184,9 @@ canvas.addEventListener('pointermove', (e) => {
     overlayDrag(drag, { x: pt.x - c0.x, y: pt.y - c0.y });
   } else if (drag.type === 'camera-move') {
     setCamera({ x: pt.x - drag.dx, y: pt.y - drag.dy });
+  } else if (drag.type === 'place') {
+    drag.spot.x = Math.round(clamp(pt.x - drag.dx, 0, scene.w));
+    drag.spot.y = Math.round(clamp(pt.y - drag.dy, 0, scene.h));
   } else if (drag.type === 'scene-size') {
     resizeScene(drag, pt);
   }
@@ -1879,7 +2202,7 @@ canvas.addEventListener('pointerup', (e) => {
   dropEmptyUndo();
   if (d.type === 'overlay' && d.library) saveLibrary();
   renderPanel();
-  if (d.type === 'camera-move' || d.type === 'overlay') return;
+  if (d.type === 'camera-move' || d.type === 'overlay' || d.type === 'place') return;
   startSettle();
 });
 
@@ -1992,7 +2315,7 @@ function stepSettle(dt) {
 // ---------------------------------------------------------------- play
 /** @type {null | ReturnType<typeof buildWorld>} */
 let sim = null;
-const cam = { x: 0, y: 0, w: CAMERA.w, h: CAMERA.h, follow: false };
+const cam = { x: 0, y: 0, w: CAMERA.w, h: CAMERA.h, follow: false, free: false };   // free: moved by hand while playing
 /** @type {null | { x: number, y: number }} */
 let aim = null;
 /** @type {any[]} */
@@ -2004,10 +2327,17 @@ let playTime = 0;
 let flow = null;
 /** actor id → its state in play: { state, t0, until, then } (until: a talking state goes back to `then`) */
 let playStates = new Map();
-/** @type {{ who: string, text: string, until: number }[]} */
+/** @type {{ who: string, text: string, box?: { x: number, y: number, w: number, h: number } }[]} */
 let bubbles = [];
+/** who → the last line it said (a click on the character shows it again) */
+let lastSaid = new Map();
 /** ids of things and characters hidden in play */
 let hiddenIds = new Set();
+/** The game tasks while they run (null before and after), and the jump a right answer is waiting on. */
+/** @type {null | ReturnType<typeof createTaskRunner>} */
+let taskRun = null;
+/** @type {null | { place: string, angle: number, range: number[], at: number, started: boolean }} */
+let taskJumpNow = null;
 
 /** Every character the events can talk to: the ones in the scene and the ones in the overlays. */
 function speakers() {
@@ -2027,6 +2357,7 @@ function defaultSpeaker() {
 function startFlow() {
   playStates = new Map();
   bubbles = [];
+  lastSaid = new Map();
   hiddenIds = new Set([...scene.placed, ...speakers(), ...(scene.overlays || [])].filter((x) => x.hidden).map((x) => x.id));
   for (const e of sim?.bodies || []) if (hiddenIds.has(e.placed.id)) e.body.setActive(false);
   const s = sim;
@@ -2036,8 +2367,42 @@ function startFlow() {
     bonusTotal: s?.bonuses || 0,
     won: (id) => !!s?.kitten?.won.has(id),
   });
+  taskRun = null;
+  taskJumpNow = null;
   flow.start();
   runFlow();
+  // without a "tasks" box in the events, the tasks start with the level
+  if (!taskRun && scene.tasks?.length && !hasTasksBox(scene.flow)) startTasks();
+}
+function startTasks() {
+  taskRun = createTaskRunner(scene.tasks || []);
+  taskRun.start();
+  runTasks();
+}
+/** Does what the tasks asked for: lines and states, the kitten's jump to a place, and the end (the events go on). */
+function runTasks() {
+  if (!taskRun) return;
+  const outs = taskRun.out.splice(0);
+  if (outs.some((o) => o.type === 'act')) bubbles = [];
+  for (const o of outs) {
+    if (o.type === 'act') act(o.who, o.state, o.args);
+    else if (o.type === 'jump') taskJumpNow = { place: o.place, angle: o.angle, range: o.range, at: playTime + 0.6, started: false };
+    else if (o.type === 'done') { taskRun = null; flow?.handle({ type: 'tasksDone' }); runFlow(); return; }
+  }
+}
+/** A right answer's jump: a moment after the line, from where the kitten is to the place; then the next task. */
+function stepTasks() {
+  const k = sim?.kitten;
+  const tj = taskJumpNow;
+  if (!tj || !k || !taskRun) return;
+  const next = () => { taskJumpNow = null; taskRun?.landed(); runTasks(); };
+  if (tj.started) { if (!k.jump) next(); return; }
+  if (playTime < tj.at) return;
+  const spot = placeOf(tj.place);
+  const p = k.pos();
+  const j = spot && solveJump(tj.angle, (spot.x - p.x) / PPM, (p.y - (spot.y - k.R)) / PPM, scene.gravity ?? 14, tj.range);
+  if (!j) { next(); return; }                         // no place, or no jump gets there: on to the next task
+  if (k.jumpAt(j.angle, j.speed)) tj.started = true;  // not standing yet: tried again next frame
 }
 /** Does what the flow asked for. */
 function runFlow() {
@@ -2048,6 +2413,7 @@ function runFlow() {
   for (const o of outs) {
     if (o.type === 'act') act(o.who, o.state, o.args);
     else if (o.type === 'show') setShown(o.target, o.visible);
+    else if (o.type === 'tasks') startTasks();
     else if (o.type === 'done') finishLevel();
   }
 }
@@ -2069,6 +2435,7 @@ function act(whoId, state, args) {
   const secs = sayTime(text);
   bubbles = bubbles.filter((b) => b.who !== who);
   bubbles.push({ who, text });
+  lastSaid.set(who, text);
   const ch = a && charOf(a);
   if (ch?.talkState) {
     const now = playStates.get(who);
@@ -2097,7 +2464,7 @@ function stepFlow(dt, events) {
   for (const ev of events) {
     if (ev.type === 'success') flow.handle({ type: 'goal', id: ev.id });
     else if (ev.type === 'break') flow.handle({ type: 'break', id: ev.id, item: scene.placed.find((p) => p.id === ev.id)?.item });
-    else if (ev.type === 'miss' || ev.type === 'bonus') flow.handle({ type: ev.type, id: ev.id });
+    else if ((ev.type === 'miss' && !taskRun) || ev.type === 'bonus') flow.handle({ type: ev.type, id: ev.id });   // the tasks' own jumps are not misses
   }
   flow.tick(dt);
   runFlow();
@@ -2121,6 +2488,9 @@ function startPlay() {
 function stopPlay() {
   if (mode !== 'play') return;
   sim = null;
+  taskRun = null;
+  taskJumpNow = null;
+  playPan = null;
   $('[data-done]').hidden = true;
   $('[data-stats]').hidden = true;
   mode = 'edit';
@@ -2139,7 +2509,7 @@ function buildLevel() {
   try { sim = buildWorld(pl, scene, library); } catch (e) { flash('Физиката не тръгна: ' + e.message, true); return false; }
   bits = [];
   aim = null;
-  Object.assign(cam, cameraOf(), { follow: false });
+  Object.assign(cam, cameraOf(), { follow: false, free: false });
   $('[data-done]').hidden = true;
   startFlow();
   renderStars();
@@ -2294,6 +2664,9 @@ function drawPaw(dpr) {
   for (const [dx, dy] of [[-11, -4], [-4.2, -11.5], [4.2, -11.5], [11, -4]]) blob(x + dx * u, y + dy * u, 3.7 * u, 4.6 * u, dx / 30);
   ctx.restore();
 }
+/** A drag on the scene while playing moves the camera; a press without moving is a click (pets the kitten). */
+/** @type {null | { sx: number, sy: number, cx: number, cy: number, moved: boolean, pt: any }} */
+let playPan = null;
 function playPointerDown(e) {
   const k = /** @type {any} */ (sim?.kitten);
   if (!k) return;
@@ -2305,18 +2678,66 @@ function playPointerDown(e) {
   if (onKnob || onArc) {
     aim = { angle: onKnob ? pawAngle : angleAt(pt.sx, pt.sy) };
     canvas.setPointerCapture(e.pointerId);
+    // the camera glides back to the kitten
+    cam.free = false;
+    cam.follow = true;
+    return;
+  }
+  playPan = { sx: pt.sx, sy: pt.sy, cx: cam.x, cy: cam.y, moved: false, pt };
+  canvas.setPointerCapture(e.pointerId);
+}
+/** The character under a point in play (a placed one or one in the overlays), the topmost first. */
+function speakerAt(pt) {
+  for (const a of [...speakers()].reverse()) {
+    if (hiddenIds.has(a.id)) continue;
+    if ((scene.overlays || []).includes(a)) {
+      const cb = overlayCharBox(a);
+      if (cb && pt.x >= cam.x + cb.x && pt.x <= cam.x + cb.x + cb.w && pt.y >= cam.y + cb.y && pt.y <= cam.y + cb.y + cb.h) return a;
+    } else {
+      const b = actorBox(a);
+      if (b && pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1) return a;
+    }
+  }
+  return null;
+}
+/** A click on the scene while playing: a speech bubble hides, a character repeats its last line, the kitten is petted, or woken when it sleeps. */
+function playClick(pt) {
+  const k = /** @type {any} */ (sim?.kitten);
+  if (!k) return;
+  // a click on a speech bubble hides it; a click on a character shows the last thing it said
+  const hit = [...bubbles].reverse().find((b) => b.box && pt.x >= b.box.x && pt.x <= b.box.x + b.box.w && pt.y >= b.box.y && pt.y <= b.box.y + b.box.h);
+  if (hit) { bubbles = bubbles.filter((b) => b !== hit); return; }
+  const speaker = speakerAt(pt);
+  if (speaker && lastSaid.has(speaker.id)) {
+    const text = /** @type {string} */ (lastSaid.get(speaker.id));
+    bubbles = bubbles.filter((b) => b.who !== speaker.id);
+    bubbles.push({ who: speaker.id, text });
     return;
   }
   const p = k.pos();
   if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); return; }
   if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) k.pet();
 }
-function playPointerMove(e) { if (aim) { const pt = stagePoint(e); aim = { angle: angleAt(pt.sx, pt.sy) }; } }
+function playPointerMove(e) {
+  const pt = stagePoint(e);
+  if (aim) { aim = { angle: angleAt(pt.sx, pt.sy) }; return; }
+  if (!playPan) return;
+  if (!playPan.moved && Math.hypot(pt.sx - playPan.sx, pt.sy - playPan.sy) < 4) return;
+  playPan.moved = true;
+  cam.free = true;                                    // the camera stays where it was moved until the paw is taken
+  cam.follow = false;
+  cam.x = playPan.cx - (pt.sx - playPan.sx) / T.z;
+  cam.y = playPan.cy - (pt.sy - playPan.sy) / T.z;
+  clampCam();
+}
 function playPointerUp() {
   const k = /** @type {any} */ (sim?.kitten);
+  if (playPan) { const p = playPan; playPan = null; if (!p.moved) playClick(p.pt); return; }
   if (!aim || !k) return;
   pawAngle = aim.angle;
   aim = null;
+  // while there are tasks the paw answers the helper; the helper moves the kitten
+  if (taskRun) { taskRun.answer(pawAngle); runTasks(); return; }
   k.jumpAt(pawAngle, jumpSpeed());
 }
 
@@ -2330,6 +2751,7 @@ function stepPlay(dt) {
   }
   const events = k.events.splice(0);
   stepFlow(dt, events);
+  stepTasks();
   for (const ev of events) {
     if (ev.type === 'land') puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6));
     if (ev.type === 'jump') puff(ev.x, ev.y, 4, 0.7);
@@ -2349,7 +2771,8 @@ function stepPlay(dt) {
   // the camera stays on its frame until the kitten moves, then follows it, a little ahead of where it looks
   const p = k.pos();
   const outside = p.x < cam.x || p.x > cam.x + cam.w || p.y < cam.y || p.y > cam.y + cam.h;
-  if (!cam.follow && (k.jump || k.running || outside)) cam.follow = true;
+  if (cam.free && k.jump) cam.free = false;           // moved by hand: back to the kitten when it jumps
+  if (!cam.free && !cam.follow && (k.jump || k.running || outside)) cam.follow = true;
   if (cam.follow) {
     const tx = p.x - cam.w / 2 + k.face * 80;
     const ty = p.y - cam.h * 0.55;
@@ -2412,100 +2835,6 @@ function drawItemAt(it, x, y, angleRad, scale, flip) {
 }
 
 /** A star above every target, so it is clear what the kitten is after: yellow to land on, orange to break. */
-/** In play, the goals that glow: the one whose turn it is, or every open goal when they are not in order. */
-function goalGlows() {
-  const k = sim?.kitten;
-  const out = new Set();
-  if (!k) return out;
-  const inOrder = scene.goalsInOrder !== false;
-  const cur = k.current();
-  for (const g of goalsOf(scene)) {
-    if (k.won.has(g.id) || k.lost.has(g.id) || (inOrder && g.id !== cur) || hiddenIds.has(g.id)) continue;
-    out.add(g.id);
-  }
-  return out;
-}
-/**
- * A beam of light from a goal's bottom edge upward, so it shows as much as the glowing bonuses: golden for landing
- * on it, orange for breaking it. `part` 'back' is the beam behind the goal; 'front' is the bright spot at its base and
- * the sparks that rise through it and fade. It pulses.
- */
-function drawGoalGlow(id, part) {
-  const g = goalsOf(scene).find((x) => x.id === id);
-  if (!g) return;
-  let x0 = Infinity;
-  let x1 = -Infinity;
-  let top = Infinity;
-  let y = -Infinity;
-  if (g.solid) {
-    for (const [px, py] of g.solid.points) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); y = Math.max(y, py); top = Math.min(top, py); }
-  } else {
-    const e = sim.bodies.find((b) => b.placed.id === g.id);
-    if (!e) return;
-    for (let f = e.body.getFixtureList(); f; f = f.getNext()) {
-      const box = f.getAABB(0);
-      x0 = Math.min(x0, box.lowerBound.x * PPM);
-      x1 = Math.max(x1, box.upperBound.x * PPM);
-      top = Math.min(top, box.lowerBound.y * PPM);
-      y = Math.max(y, box.upperBound.y * PPM);
-    }
-  }
-  if (!Number.isFinite(x0)) return;
-  const cx = (x0 + x1) / 2;
-  const pulse = 0.5 + 0.5 * Math.sin(time * 4);
-  const half = clamp((x1 - x0) * 0.36, 12, 36);           // the beam's half width
-  const tall = (y - top) + 90 + pulse * 20;              // up well past the goal's top
-  const color = g.kind === 'break' ? '255,130,30' : '255,206,70';
-  ctx.save();
-  if (part === 'back') {
-    // the beam: brightest at the base and in the middle, fading upward and to its edges
-    ctx.translate(cx, y);
-    ctx.beginPath();
-    ctx.rect(-half * 2.2, -tall, half * 4.4, tall + 2);
-    ctx.clip();
-    ctx.scale(1, tall / (half * 2.2));
-    const beam = ctx.createRadialGradient(0, 0, 0, 0, 0, half * 2.2);
-    beam.addColorStop(0, `rgba(255,250,225,${0.75 + 0.25 * pulse})`);
-    beam.addColorStop(0.2, `rgba(${color},${0.7 + 0.25 * pulse})`);
-    beam.addColorStop(0.55, `rgba(${color},${0.28 + 0.15 * pulse})`);
-    beam.addColorStop(1, `rgba(${color},0)`);
-    ctx.fillStyle = beam;
-    ctx.beginPath();
-    ctx.arc(0, 0, half * 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.globalCompositeOperation = 'lighter';
-    // the bright spot at the base
-    const r = half * 1.4 + pulse * 4;
-    const spot = ctx.createRadialGradient(cx, y, 0, cx, y, r);
-    spot.addColorStop(0, `rgba(255,252,235,${0.7 + 0.3 * pulse})`);
-    spot.addColorStop(0.35, `rgba(${color},${0.45 + 0.2 * pulse})`);
-    spot.addColorStop(1, `rgba(${color},0)`);
-    ctx.fillStyle = spot;
-    ctx.beginPath();
-    ctx.ellipse(cx, y, r * 1.3, r * 0.55, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // sparks: each rises from the base through the beam, swaying a little, and fades (no state: from time)
-    const n = 9;
-    for (let i = 0; i < n; i++) {
-      const t = (time * 0.38 + i / n + (i * 0.37) % 0.11) % 1;
-      const sx = cx + Math.sin(i * 12.9898 + time * 1.4) * half * 0.9;
-      const sy = y - t * tall * 0.95;
-      const a = Math.sin(Math.PI * t) * (0.55 + 0.45 * ((i * 7) % 3) / 2);
-      const sr = 2 + ((i * 5) % 3) * 0.8;
-      const dot = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 3);
-      dot.addColorStop(0, `rgba(255,250,220,${a})`);
-      dot.addColorStop(0.4, `rgba(${color},${a * 0.7})`);
-      dot.addColorStop(1, `rgba(${color},0)`);
-      ctx.fillStyle = dot;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr * 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
 function drawTargetStars() {
   const play = mode === 'play' && sim;
   const r = play ? 13 : 11 / T.z;
@@ -3031,11 +3360,8 @@ function draw(dt) {
   drawBackground();
 
   if (mode === 'play' && sim) {
-    const glows = goalGlows();
-    for (const id of glows) if (!sim.bodies.some((b) => b.placed.id === id)) { drawGoalGlow(id, 'back'); drawGoalGlow(id, 'front'); }   // a goal line
     for (const { body, placed, item, nail } of sim.bodies) {
       if (hiddenIds.has(placed.id)) continue;
-      if (glows.has(placed.id)) drawGoalGlow(placed.id, 'back');   // the beam right behind the goal, over what it stands on
       const p = body.getPosition();
       if (placed.bonus) {
         ctx.save();
@@ -3046,7 +3372,6 @@ function draw(dt) {
         continue;
       }
       drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip);
-      if (glows.has(placed.id)) drawGoalGlow(placed.id, 'front');   // the spot at its base and the sparks, in front
       if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
       if (opts.bodies && placed.interactive !== false) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }
@@ -3055,6 +3380,8 @@ function draw(dt) {
     drawActors();
     if (opts.bodies) drawSolids(true);
     if (sim.kitten) { drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); }
+    drawVignette(cam);
+    if (sim.kitten) { const kp = sim.kitten.pos(); drawKittenLight(kp.x, kp.y, cam); }   // over the dark edges: the kitten stays lit near them
     drawOverlays(cam.x, cam.y);
     drawBubbles(cam.x, cam.y, cam.w, cam.h);
     // the phone around the screen, and the page around the phone
@@ -3078,7 +3405,8 @@ function draw(dt) {
   drawTargetStars();
   drawActors();
   drawKittenStart();
-  { const c = cameraOf(); drawOverlays(c.x, c.y); }
+  { const c = cameraOf(); drawVignette(c); drawKittenLight(scene.kitten.x, scene.kitten.y, c); drawOverlays(c.x, c.y); }
+  if (tasksEditable()) drawTaskPaths();
   drawCameraFrame();
   // the scene's border
   ctx.lineWidth = 1 / T.z;
@@ -3315,6 +3643,7 @@ const BOX_TYPES = [
   ['wait', 'Чакай', 'hourglass'],
   ['if', 'Ако', 'git-branch'],
   ['show', 'Покажи / скрий', 'eye'],
+  ['tasks', 'Задачите', 'target'],
   ['done', 'Нивото е готово', 'flag'],
 ];
 function newBox(type, rest) {
@@ -3323,6 +3652,7 @@ function newBox(type, rest) {
   if (type === 'wait') return { id, type, branches: [{ event: { kind: 'goal', id: '' }, next: rest }] };
   if (type === 'if') return { id, type, cond: { kind: 'misses', n: 2 }, yes: rest, no: null };
   if (type === 'show') return { id, type, target: '', visible: true, next: rest };
+  if (type === 'tasks') return { id, type, next: rest };
   return { id, type: 'done' };
 }
 /** The names the boxes pick from: who can act, what can be shown, the goals, the things that break. */
@@ -3432,6 +3762,11 @@ function setEventsHeight(px) {
       return out;
     }
     if (n.type === 'wait') return [h('b', {}, 'Чакай'), h('small', {}, 'първото от тези неща')];
+    if (n.type === 'tasks') {
+      const k = (scene.tasks || []).length;
+      return [h('b', {}, 'Задачите'), h('small', {}, k ? `${k} ${k === 1 ? 'задача' : 'задачи'} една след друга; после продължава надолу` : 'още няма задачи: добави ги в раздела „Задачи“'),
+        h('button', { type: 'button', class: 'fl-more', onclick: () => showTab('tasks') }, icon('target'), 'Задачи…')];
+    }
     if (n.type === 'if') {
       const c = n.cond || (n.cond = { kind: 'misses', n: 2 });
       const kind = sel2(c.kind, [['misses', 'пропуски поне'], ['stars', 'звездички поне'], ['bonuses', 'бонуси поне'], ['goal', 'взета е целта']],
@@ -3923,7 +4258,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (draft) { draft = null; } else select(null); return; }
   if (e.key === 'Enter' && draft) { finishDraft(); return; }
   if (e.key === 'Backspace' && draft) { draft.points.pop(); if (!draft.points.length) draft = null; e.preventDefault(); return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay') { e.preventDefault(); removeSelected(); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay' || sel?.kind === 'place') { e.preventDefault(); removeSelected(); } return; }
   const k = e.key.toLowerCase();
   if (k === 'v') setTool('select');
   else if (k === 'l') setTool('line');
@@ -3941,8 +4276,9 @@ window.addEventListener('keydown', (e) => {
       else if (sel?.kind === 'placed' || sel?.kind === 'kitten') { thing.x += dx; thing.y += dy; }
       else if (sel?.kind === 'camera') setCamera({ x: thing.x + dx, y: thing.y + dy });
       else if (sel?.kind === 'actor') { thing.x += dx; thing.y += dy; }
-      else if (sel?.kind === 'overlay') { thing.x += dx; thing.y += dy; }
+      else if (sel?.kind === 'overlay' || sel?.kind === 'place') { thing.x += dx; thing.y += dy; }
     });
+    if (sel?.kind === 'place') renderPanel();
   }
 });
 window.addEventListener('keyup', (e) => {
