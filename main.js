@@ -7,11 +7,12 @@
 // up, obtuse is backwards and up. Only the angle decides whether the kitten lands; it picks the strength itself.
 
 import {
-  W, H, GW, OX, FLOOR_Y, INK, LOOKS, PLACES, kitten, helperCat, woman, kid, dog, thing, fish, lamp, platform, angleArc,
+  W, H, GW, OX, FLOOR_Y, INK, LOOKS, PLACES, kitten, helperCat, woman, kid, dog, thing, fish, lamp, platform, perch, angleArc,
   popText, shadow, rad, clamp, ease, box, ink,
 } from './draw.js';
 import { LEVELS, WORLDS } from './levels.js';
 import { startGame } from './game.js';
+import { HINT_PAGES, hintIds } from './hints.js';
 
 const FRAME_OK = typeof location !== 'undefined' && (['localhost', '127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).has('frame'));
 /** While the game is being tested: ◀ ▶ to the previous and the next level, also on the published site. */
@@ -298,6 +299,33 @@ function buildLevel(recipe, seed) {
   const xmax = helper ? W - 200 : recipe.mode === 'calc' ? W - 340 : W - 290;
   // in Measure the whole protractor (radius 180) must fit beside the kitten at the start
   const start = { x: Math.max(recipe.mode === 'measure' ? 190 : 0, Math.round((recipe.start?.x ?? 150) * SX)), y: FLOOR_Y - (recipe.start?.h ?? 0) };
+  // world 2, tilted: the kitten is never on the floor; it stands on a slope or hangs under something, and the angle
+  // is measured from that line (s.surf), not from the floor
+  const tilted = recipe.mode === 'measure' && !!recipe.tilt;
+  // hanging levels start high, so there is something above to hang from
+  if (tilted) start.y = FLOOR_Y - Math.round(recipe.hang ? 210 + rand() * 90 : recipe.start?.h || 170 + rand() * 80);
+  /** @type {{base: number, hang: boolean, kind: string} | null} */
+  let startSurf = null;
+  /** The perch for a jump of `E` from P: tilted toward the side with room, hanging only when P is high enough. */
+  const pickSurf = (P, E, allowHang) => {
+    const theme = place.theme;
+    const room = P.x < W / 2 ? 1 : -1;
+    const options = [];
+    for (let k = 0; k < 12; k++) {
+      const base = (rand() < 0.5 ? -1 : 1) * Math.round(12 + rand() * 26);
+      const hang = allowHang && P.y < 300 && rand() < 0.5;
+      const abs = base + (hang ? -E : E);
+      const dx = Math.cos(rad(abs)), dy = Math.sin(rad(abs));
+      if (dx * room < 0.15) continue;                 // toward the side with room
+      if (!hang && P.y > 330 && dy < 0.2) continue;   // low down: the jump goes up
+      if (hang && dy > -0.2) continue;                // hanging: the jump goes down
+      options.push({ base, hang });
+    }
+    // nothing fits the rules: a gentle tilt toward the side with room still beats a flat perch
+    const pick = options[0] || { base: room * Math.round(10 + rand() * 12) * (E < 90 ? -1 : 1), hang: false };
+    const kind = theme === 'attic' ? 'beam' : theme === 'out' ? (pick.hang ? 'rope' : rand() < 0.5 ? 'branch' : 'rope') : pick.hang ? (rand() < 0.5 ? 'chandelier' : 'plank') : 'plank';
+    return { ...pick, kind };
+  };
   const steps = [];
   let K = start;
   let prevAns = undefined;
@@ -319,6 +347,8 @@ function buildLevel(recipe, seed) {
     let T;
     let V = 0;
     let table = null;
+    /** @type {{base: number, hang: boolean, kind: string} | null} */
+    let surf = null;
     const decoys = [];
     if (recipe.mode === 'follow') {
       // the angle the target is placed for: the middle of what the helper says (outside the lamp)
@@ -384,9 +414,17 @@ function buildLevel(recipe, seed) {
       const top = FLOOR_Y - 120;
       table = { x: from.x + 220 * SX, top, w: 170, items: [['cup', 58], ['vase', 108]] };
       T = { x: from.x + 220 * SX - 4, y: top + 26 };
+    } else if (tilted) {
+      // the perch the kitten is on now decides where the line points: its tilt plus (or, hanging, minus) the angle
+      surf = pickSurf(from, ask.exact, !!recipe.hang);
+      if (steps.length === 0) startSurf = surf; else steps[steps.length - 1].tsurf = surf;
+      const abs = surf.base + (surf.hang ? -ask.exact : ask.exact);
+      T = apart(placeTarget(from, { ...ask, exact: abs, lo: abs, hi: abs }, { ...s, first: steps.length === 0 }, rand, xmax), from, [start, ...taken], xmax);
+      if (T.y > FLOOR_Y - 110) T = { x: T.x, y: FLOOR_Y - 110 - Math.round(rand() * 60) };   // never on the floor
+      if (T.y < 110) T = { x: T.x, y: 110 + Math.round(rand() * 40) };
     } else T = apart(placeTarget(from, ask, { ...s, first: steps.length === 0 }, rand, xmax), from, [start, ...taken], xmax);
     const forward = ask.kind ? ask.kind === 'acute' : (ask.exact ?? (ask.lo + ask.hi) / 2) < 90;
-    const step = { recipe: s, ask, from, T, V, table, decoys, forward, fish: null, lamp: null, item: s.item || null, goal: s.goal || null, style: s.target && s.target !== 'cloth' ? s.target : 'auto' };
+    const step = { recipe: s, ask, from, T, V, table, decoys, forward, fish: null, lamp: null, item: tilted ? null : s.item || null, goal: s.goal || null, style: s.target && s.target !== 'cloth' ? s.target : 'auto', surf, tsurf: null };
     // the lamp: blocks the steep side of the range, hanging where those jumps are highest
     if (s.block) {
       const b1 = forward ? ask.hi - s.block : ask.lo;
@@ -403,7 +441,7 @@ function buildLevel(recipe, seed) {
       const band = { acute: [30, 60], right: [90, 90], obtuse: [120, 150] }[ask.kind] || [lo + 2, hi - 2];
       const F = ask.exact ?? Math.round(band[0] + rand() * Math.max(0, band[1] - band[0]));
       const f = recipe.mode === 'follow' ? flight(from, T, F) : null;
-      const p = f ? along(from, f, f.T * 0.5) : bezier(from, T, F, 0.5);
+      const p = f ? along(from, f, f.T * 0.5) : bezier(from, T, surf ? surf.base + (surf.hang ? -F : F) : F, 0.5);
       step.fish = { angle: F, x: p.x, y: p.y, got: false };
     }
     prevAns = ask.exact ?? Math.round((ask.lo + ask.hi) / 2);
@@ -431,7 +469,9 @@ function buildLevel(recipe, seed) {
       return true;
     });
   }
-  return { recipe, place, theme: place.theme, start, steps, helper, dogX: recipe.dog ? Math.round(recipe.dog * SX) : 0 };
+  // the last perch: where the kitten ends up standing
+  if (tilted && steps.length) steps[steps.length - 1].tsurf = { base: (rand() < 0.5 ? -1 : 1) * Math.round(10 + rand() * 20), hang: false, kind: place.theme === 'attic' ? 'beam' : place.theme === 'out' ? 'branch' : 'plank' };
+  return { recipe, place, theme: place.theme, start, steps, helper, startSurf, tilted, dogX: recipe.dog ? Math.round(recipe.dog * SX) : 0 };
 }
 
 /** For the checks in tests: the level builder. */
@@ -482,9 +522,10 @@ const SCENES = {
 };
 
 /** The protractor: a half disc with the 0 forward (right), centre at (x, y). */
-function drawProtractor(g, x, y, R, faint) {
+function drawProtractor(g, x, y, R, faint, rot = 0, handle = false) {
   g.save();
   g.translate(x, y);
+  g.rotate(-rad(rot));
   g.globalAlpha = faint ? 0.75 : 0.92;
   g.fillStyle = 'rgba(255,240,150,.85)';
   g.strokeStyle = INK; g.lineWidth = 2;
@@ -503,11 +544,27 @@ function drawProtractor(g, x, y, R, faint) {
     const c = Math.cos(rad(a)), s = Math.sin(rad(a));
     g.fillText(String(a), c * (R - 34), -s * (R - 34));
   }
+  // the inner scale runs the other way, like on a real protractor: it reads from whichever end is the 0
+  g.font = `700 ${Math.round(R / 14)}px ui-rounded, system-ui, sans-serif`;
+  g.fillStyle = '#9a4a12';
+  for (let a = 0; a <= 180; a += 10) {
+    const c = Math.cos(rad(a)), s = Math.sin(rad(a));
+    g.fillText(String(180 - a), c * (R - 64), -s * (R - 64));
+  }
+  g.fillStyle = INK;
   g.beginPath(); g.moveTo(-R, 0); g.lineTo(R, 0); g.stroke();
   // the centre: a small cross, it goes on the point where the two lines meet
   g.lineWidth = 2;
   g.beginPath(); g.moveTo(-12, 0); g.lineTo(12, 0); g.moveTo(0, 0); g.lineTo(0, -16); g.stroke();
   g.beginPath(); g.arc(0, 0, 3, 0, Math.PI * 2); g.fill();
+  if (handle) {
+    // the round handle beyond the 0: drag it to turn the protractor
+    g.strokeStyle = INK; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(R, 0); g.lineTo(R + 14, 0); g.stroke();
+    g.fillStyle = '#ff6b2c'; g.beginPath(); g.arc(R + 26, 0, 14, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.strokeStyle = '#fff'; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(R + 26, 0, 7, -2.4, 1.2); g.stroke();
+  }
   g.restore();
 }
 
@@ -531,6 +588,7 @@ export function startApp(root, platformApi) {
       </div>
       <div class="ak-buttons" data-buttons hidden>
         ${LEVEL_BUTTONS ? '<button type="button" class="ak-round ak-dev" data-act="prev" title="Предишно ниво (dev)">◀</button><button type="button" class="ak-round ak-dev" data-act="next" title="Следващо ниво (dev)">▶</button><label class="ak-round ak-dev ak-tilt" title="Наклон: завърти телефона като волан"><input type="checkbox" data-tilt>📱</label>' : ''}
+        <button type="button" class="ak-round ak-bulb" data-act="hints" title="Съвети" aria-label="Съвети">💡</button>
         <button type="button" class="ak-round" data-act="restart" title="Отначало" aria-label="Отначало">↻</button>
         <button type="button" class="ak-round" data-act="map" title="Картата" aria-label="Картата">⌂</button>
       </div>
@@ -538,6 +596,7 @@ export function startApp(root, platformApi) {
       <div class="ak-pad" data-pad hidden></div>
       <div class="ak-lock" data-lock hidden></div>
       <div class="ak-screen" data-screen hidden></div>
+      <div class="ak-book" data-book hidden></div>
     </div>
     <p class="ak-rotate">Завърти телефона хоризонтално, за да е по-голяма играта.</p>`;
   const $ = (/** @type {string} */ s) => /** @type {HTMLElement} */ (root.querySelector(s));
@@ -550,6 +609,7 @@ export function startApp(root, platformApi) {
   const lockEl = $('[data-lock]');
   const hud = $('[data-hud]');
   const buttons = $('[data-buttons]');
+  const book = $('[data-book]');
 
   // ---------- size ----------
   let scale = 1;
@@ -694,6 +754,46 @@ export function startApp(root, platformApi) {
   const totalStars = () => LEVELS.reduce((sum, l) => sum + starsOf(l.id), 0);
   const save = () => platformApi.saveProgress(progress).catch((error) => console.warn('Напредъкът не се записа:', error));
 
+  // ===================================================== the hint book (💡)
+  // One idea per page with a drawing (hints.js). In a level the book opens on that level's pages; after them come the
+  // pages of the levels already reached, so the book grows as the child plays. On the map it shows all reached pages.
+  /** @type {string[]} */
+  let bookPages = [], bookHere = [];
+  let bookAt = 0;
+  function openBook() {
+    const cur = view === 'level' && L ? levelIndex : -1;
+    bookHere = cur >= 0 ? hintIds(LEVELS[cur]) : [];
+    /** @type {string[]} */
+    const reached = [];
+    LEVELS.forEach((level, i) => { if (unlocked(i) && (cur < 0 || i <= cur)) hintIds(level).forEach((id) => { if (!reached.includes(id)) reached.push(id); }); });
+    bookPages = [...bookHere, ...reached.filter((id) => !bookHere.includes(id))];
+    if (!bookPages.length) return;
+    bookAt = 0; renderBook(); sound('click');
+  }
+  function renderBook() {
+    const id = bookPages[bookAt], page = HINT_PAGES[id];
+    book.hidden = false;
+    book.innerHTML = `
+      <div class="ak-bookcard">
+        <div class="ak-booktop">
+          <span class="ak-booktitle">📖 Книжка със съвети</span>
+          ${bookHere.includes(id) ? '<span class="ak-booktag">За това ниво</span>' : ''}
+          <button type="button" class="ak-round ak-bookclose" data-act="book-close" title="Затвори" aria-label="Затвори">✕</button>
+        </div>
+        <div class="ak-bookpage">
+          <div class="ak-bookpic">${page.pic}</div>
+          <div class="ak-booktext"><h3>${page.title}</h3><p>${page.text}</p></div>
+        </div>
+        <div class="ak-booknav">
+          <button type="button" data-act="book-prev" aria-label="Предишна страница" ${bookAt === 0 ? 'disabled' : ''}>‹</button>
+          <span>${bookAt + 1} / ${bookPages.length}</span>
+          <button type="button" data-act="book-next" aria-label="Следваща страница" ${bookAt === bookPages.length - 1 ? 'disabled' : ''}>›</button>
+        </div>
+      </div>`;
+  }
+  const closeBook = () => { book.hidden = true; };
+  book.addEventListener('click', (event) => { if (event.target === book) closeBook(); });
+
   // ===================================================== the map
   /** Node positions: each part is a house (or the garden) with its levels on a winding path. */
   const AREAS = [
@@ -769,6 +869,7 @@ export function startApp(root, platformApi) {
         <button type="button" class="ak-round ak-home" data-act="title" title="Началният екран" aria-label="Началният екран">◀</button>
         <h1 class="ak-title ak-small">Angle Kittens</h1>
         <div class="ak-pill">★ <b>${totalStars()}</b> / ${LEVELS.length * 3}</div>
+        <button type="button" class="ak-round ak-bulb ak-mapbulb" data-act="hints" title="Съвети" aria-label="Съвети">💡</button>
         <button type="button" class="ak-button ak-mini${practiceOpen ? '' : ' ak-off'}" data-act="practice" ${practiceOpen ? '' : 'disabled title="Отключва се след нашата къща"'}>Упражнение</button>
       </div>`);
   }
@@ -914,7 +1015,7 @@ export function startApp(root, platformApi) {
   let shout = null;
   let womanSince = -1;
   let dogAwake = -10;
-  let protractor = { x: 180, y: FLOOR_Y - 4, R: 180, drag: false, dx: 0, dy: 0 };
+  let protractor = { x: 180, y: FLOOR_Y - 4, R: 180, drag: false, dx: 0, dy: 0, rot: 0, turn: false, turnFrom: 0 };
   let tries = 0;      // for the padlocks
   let stepMisses = 0;
   let figT = 0;       // seconds since the figure began to be drawn (the pencil draws it) // misses on this jump: the full sum is told after the second
@@ -948,7 +1049,7 @@ export function startApp(root, platformApi) {
     if (recipe.mode === 'lock') { state = 'aim'; openLock(); return; }
     lockEl.hidden = true;
     K = { ...L.steps[0].from };
-    protractor = { x: K.x < W / 2 ? W / 2 + 160 : W / 2 - 160, y: 230, R: 180, drag: false, dx: 0, dy: 0 };
+    protractor = { x: K.x < W / 2 ? W / 2 + 160 : W / 2 - 160, y: 230, R: 180, drag: false, dx: 0, dy: 0, rot: 0, turn: false, turnFrom: 0 };
     beginStep();
   }
 
@@ -966,7 +1067,8 @@ export function startApp(root, platformApi) {
     pull = 0;
     aim = s.forward ? 60 : 120;
     // the protractor waits at the bottom right: the child drags it onto the kitten and lines it up by hand (no snapping)
-    protractor.x = W - protractor.R - 12; protractor.y = H - 8; protractor.drag = false;
+    protractor.x = W - protractor.R - 48; protractor.y = H - (L.tilted ? 34 : 8);   // the turning handle beyond the 0 stays on the screen
+    protractor.drag = false; protractor.turn = false; protractor.rot = 0;
     pad.hidden = true;
     stepMisses = 0;
     figT = 0;
@@ -979,7 +1081,7 @@ export function startApp(root, platformApi) {
     const recipe = L.recipe;
     if (recipe.mode === 'follow') say(s.ask.say, s.ask.small || (stepIndex === 0 && recipe.tutorial ? 'Слушай мен, не гледай къде са нещата! Насочи с пръст натам, накъдето да скочи, или дръпни назад като ластик, и пусни.' : ''));
     // Measure and Calculate: the words go into the answer panel at the side, so nothing covers the protractor or the figure
-    else if (recipe.mode === 'measure') note(recipe.note && stepIndex === 0 ? 'Бележка от хлапето: „Намери ме под този ъгъл!“' : 'Довлачи транспортира върху котето и прочети къде минава линията.', recipe.note ? 'Измери червената линия.' : s.ask.small || '');
+    else if (recipe.mode === 'measure') note(recipe.note && stepIndex === 0 ? 'Бележка от хлапето: „Намери ме под този ъгъл!“' : (L.tilted ? 'Сложи транспортира на точката и го завърти по линията, на която е котето.' : 'Довлачи транспортира върху котето и прочети къде минава линията.'), recipe.note ? 'Измери червената линия.' : s.ask.small || '');
     else note(s.ask.say, '');
   }
   let padNote = '';
@@ -1035,7 +1137,13 @@ export function startApp(root, platformApi) {
     const dirA = a < 90 ? 1 : a > 90 ? -1 : 0;
     let land;
     const follow = L.recipe.mode === 'follow';
+    // on a perch the answer is measured from its line: the jump goes along the perch's tilt plus the answer
+    const fa = s.surf ? s.surf.base + (s.surf.hang ? -a : a) : a;
     if (outcome === 'hit') land = { x: s.T.x, y: s.T.y };
+    else if (s.surf) {
+      const dist = Math.hypot(s.T.x - K.x, s.T.y - K.y) * (a < s.ask.exact ? 0.55 : 1.4);
+      land = { x: clamp(K.x + Math.cos(rad(fa)) * dist, 30, W - 30), y: FLOOR_Y };
+    }
     else if (outcome === 'decoy') { const d = s.decoys.find((q) => a >= q.lo && a <= q.hi); land = { x: d.T.x, y: d.T.y }; }
     else if (outcome === 'bonk') land = { x: s.lamp.x, y: s.lamp.y + 10 };
     else if (follow && s.V) {
@@ -1048,7 +1156,7 @@ export function startApp(root, platformApi) {
     else land = { x: clamp(s.T.x + Math.sign(s.T.x - K.x || 1) * (80 + Math.abs(a - (s.ask.exact ?? (s.ask.lo + s.ask.hi) / 2)) * 2), 30, W - 30), y: FLOOR_Y };
     const phys = follow ? flight(K, land, a) : null;
     const dist = Math.hypot(land.x - K.x, land.y - K.y);
-    shot = { a, outcome, from: { ...K }, land, phys, t: 0, T: phys ? phys.T : 0.45 + dist / 900, x: K.x, y: K.y };
+    shot = { a, fa, outcome, from: { ...K }, land, phys, t: 0, T: phys ? phys.T : 0.45 + dist / 900, x: K.x, y: K.y };
     if (s.fish && outcome === 'hit' && Math.abs(a - s.fish.angle) <= (s.ask.exact ? 0 : 3)) s.fish.got = true;
     state = 'fly';
     clock = 0;
@@ -1236,7 +1344,6 @@ export function startApp(root, platformApi) {
     if (tiltOn && tiltAim !== null && L.recipe.mode === 'follow' && state === 'aim' && !joy) {
       let a = tiltAim;
       if (step()?.ask.kind && Math.abs(a - 90) < 4) a = 90;
-      if (Math.round(a) !== Math.round(aim) && Math.abs(a - aim) > 2) sound('click');
       aim = a; pull = 56;
     }
     dogAwake += dt;
@@ -1248,7 +1355,7 @@ export function startApp(root, platformApi) {
     if (state === 'fly' && shot) {
       shot.t = Math.min(shot.t + dt, shot.T);
       const u = ease(shot.t / shot.T) * 0.35 + (shot.t / shot.T) * 0.65;
-      const p = shot.phys ? along(shot.from, shot.phys, shot.t) : bezier(shot.from, shot.land, shot.a, u);
+      const p = shot.phys ? along(shot.from, shot.phys, shot.t) : bezier(shot.from, shot.land, shot.fa ?? shot.a, u);
       shot.x = p.x; shot.y = p.y;
       if (shot.t >= shot.T) land();
     }
@@ -1287,7 +1394,8 @@ export function startApp(root, platformApi) {
     if (L.recipe.mode === 'lock') { drawLockScene(g, t); drawBits(g); return; }
     const theme = L.theme;
     // the start platform, the targets (all of them: the route is visible), the helper
-    if (L.start.y < FLOOR_Y - 4) platform(g, L.start.x, L.start.y, 92, theme, theme === 'in' && FLOOR_Y - L.start.y > 150 ? 'cabinet' : 'auto');
+    if (L.startSurf) perch(g, L.start.x, L.start.y, L.startSurf.base, L.startSurf.hang, L.startSurf.kind);
+    else if (L.start.y < FLOOR_Y - 4) platform(g, L.start.x, L.start.y, 92, theme, theme === 'in' && FLOOR_Y - L.start.y > 150 ? 'cabinet' : 'auto');
     if (L.helper) { platform(g, HELPER_X, FLOOR_Y - 210, 100, theme, theme === 'in' ? 'fridge' : 'fencepost'); helperCat(g, HELPER_X, FLOOR_Y - 210, { binoculars: state === 'intro' || state === 'aim', mood: state === 'hit' ? 'happy' : state === 'miss' ? 'sour' : 'calm' }); }
     if (L.dogX) dog(g, L.dogX, FLOOR_Y, { awake: dogAwake >= 0 && dogAwake < 2.4, t });
     // every platform of the level, the tallest at the back: a low box in front of the fridge stays visible
@@ -1297,7 +1405,7 @@ export function startApp(root, platformApi) {
       const done = k < stepIndex || (k === stepIndex && state === 'hit');
       parts.push({
         x: s.T.x, y: s.table ? s.table.top : s.T.y,
-        draw: () => (s.table ? drawTable(g, s) : platform(g, s.T.x, s.T.y, s.goal === 'cage' && s.style === 'treehouse' ? 130 : 84, theme, s.style)),
+        draw: () => (s.table ? drawTable(g, s) : s.tsurf ? perch(g, s.T.x, s.T.y, s.tsurf.base, s.tsurf.hang, s.tsurf.kind) : platform(g, s.T.x, s.T.y, s.goal === 'cage' && s.style === 'treehouse' ? 130 : 84, theme, s.style)),
         top: () => {
           if (!s.table) {
             if (s.item) thing(g, s.item, s.T.x + 18 * (s.forward ? 1 : -1), s.T.y - 2);   // stays: the scene is fixed
@@ -1330,7 +1438,7 @@ export function startApp(root, platformApi) {
     // the kitten
     const look = currentLook();
     if (state === 'fly' && shot) {
-      const p2 = shot.phys ? along(shot.from, shot.phys, Math.min(shot.T, shot.t + 0.02)) : bezier(shot.from, shot.land, shot.a, Math.min(1, shot.t / shot.T + 0.02));
+      const p2 = shot.phys ? along(shot.from, shot.phys, Math.min(shot.T, shot.t + 0.02)) : bezier(shot.from, shot.land, shot.fa ?? shot.a, Math.min(1, shot.t / shot.T + 0.02));
       const rot = Math.atan2(p2.y - shot.y, p2.x - shot.x) * 0.5;
       kitten(g, shot.x, shot.y - 18, look, { pose: 'ball', mood: 'fierce', rot, flip: shot.land.x < shot.from.x });
     } else if (state === 'miss') {
@@ -1340,7 +1448,14 @@ export function startApp(root, platformApi) {
       kitten(g, K.x + 6, K.y - 6, look, { pose: 'hang', mood: cloth > 0.3 ? 'happy' : 'fierce' });
     } else {
       const crouch = aiming || pull > 0 ? Math.min(0.5, pull / 120) : 0;
-      kitten(g, K.x, K.y - 20, look, { mood: state === 'hit' || state === 'won' ? 'happy' : 'calm', squash: crouch, flip: L.recipe.mode === 'follow' ? aim > 90 : !s?.forward });
+      const opts = { mood: state === 'hit' || state === 'won' ? 'happy' : 'calm', squash: crouch, flip: L.recipe.mode === 'follow' ? aim > 90 : !s?.forward };
+      const on = surfNow();
+      if (on) {
+        // tilted with its perch; hanging: head down, paws on the underside
+        g.save(); g.translate(K.x, K.y); g.rotate(-rad(on.base)); if (on.hang) g.scale(1, -1);
+        kitten(g, 0, -20, look, opts);
+        g.restore();
+      } else kitten(g, K.x, K.y - 20, look, opts);
     }
     if (L.recipe.mode === 'follow' && state === 'aim' && (aiming || pull > 0)) {
       angleArc(g, K.x, K.y, aim);   // the arc only, no number: the child judges the angle by eye
@@ -1348,7 +1463,7 @@ export function startApp(root, platformApi) {
     if (joy && state === 'aim') {
       drawJoy(g, joy.bx, joy.by, joy.x, joy.y, 1);
     }
-    if (L.recipe.mode === 'measure' && (state === 'aim' || state === 'intro')) { drawVertex(g, step()); drawProtractor(g, protractor.x, protractor.y, protractor.R, true); }
+    if (L.recipe.mode === 'measure' && (state === 'aim' || state === 'intro')) { drawVertex(g, step()); drawProtractor(g, protractor.x, protractor.y, protractor.R, true, protractor.rot, !!L.tilted); }
     if (showPullHint && state === 'aim' && !aiming && !tiltOn) drawPullHint(g, t);
     if (tiltOn && L.recipe.mode === 'follow' && state === 'aim') popText(g, 'Завърти телефона като волан и докосни екрана за скок', W / 2, H - 26, 20, 1);
     if (state === 'hit' && womanSince >= 0) {
@@ -1415,17 +1530,26 @@ export function startApp(root, platformApi) {
     }
   }
 
+  /** The perch the kitten is on now (world 2, tilted), or null on a flat place or in the air. */
+  function surfNow() {
+    if (!L?.tilted || state === 'miss' || state === 'fly') return null;
+    const s = step() || L.steps[L.steps.length - 1];
+    return state === 'hit' || state === 'won' || !step() ? s.tsurf : s.surf;
+  }
+
   function drawMeasureLine(g, s) {
-    const E = s.ask.exact;
-    const len = Math.abs(Math.cos(rad(E))) > 0.05 ? Math.abs((s.T.x - K.x) / Math.cos(rad(E))) + 20 : 200;
+    const base = s.surf ? s.surf.base : 0;
+    const E = s.surf ? base + (s.surf.hang ? -s.ask.exact : s.ask.exact) : s.ask.exact;   // the direction on the screen
+    const len = s.surf ? clamp(Math.hypot(s.T.x - K.x, s.T.y - K.y), 170, 330) : Math.abs(Math.cos(rad(E))) > 0.05 ? Math.abs((s.T.x - K.x) / Math.cos(rad(E))) + 20 : 200;
     const tip = { x: K.x + Math.cos(rad(E)) * len, y: K.y - Math.sin(rad(E)) * len };
+    const bx = Math.cos(rad(base)) * 210, by = -Math.sin(rad(base)) * 210;
     g.save();
     g.lineCap = 'round';
     // a dark edge under every line, so it shows on a white fence or a white wall too
     // the line the angle is measured from (0° forward, 180° back): solid, on both sides
     for (const [color, width] of [[String(INK), 5], ['#ffffff', 2.5]]) {
       g.strokeStyle = color; g.lineWidth = width;
-      g.beginPath(); g.moveTo(K.x - 210, K.y); g.lineTo(K.x + 210, K.y); g.stroke();
+      g.beginPath(); g.moveTo(K.x - bx, K.y - by); g.lineTo(K.x + bx, K.y + by); g.stroke();
     }
     // the line to measure
     g.setLineDash([12, 8]);
@@ -1438,13 +1562,15 @@ export function startApp(root, platformApi) {
 
   /** Where the two lines meet: a clear point over the kitten's paws, the centre of the protractor goes here. */
   function drawVertex(g, s) {
-    const E = s.ask.exact;
+    const base = s.surf ? s.surf.base : 0;
+    const E = s.surf ? base + (s.surf.hang ? -s.ask.exact : s.ask.exact) : s.ask.exact;
     const end = { x: K.x + Math.cos(rad(E)) * 48, y: K.y - Math.sin(rad(E)) * 48 };
+    const bx = Math.cos(rad(base)) * 40, by = -Math.sin(rad(base)) * 40;
     g.save();
     g.lineCap = 'round';
     for (const [color, width] of [[String(INK), 6], [L.recipe.note ? '#ff3b3b' : '#ffffff', 3]]) {
       g.strokeStyle = color; g.lineWidth = width;
-      g.beginPath(); g.moveTo(K.x - 40, K.y); g.lineTo(K.x + 40, K.y); g.moveTo(K.x, K.y); g.lineTo(end.x, end.y); g.stroke();
+      g.beginPath(); g.moveTo(K.x - bx, K.y - by); g.lineTo(K.x + bx, K.y + by); g.moveTo(K.x, K.y); g.lineTo(end.x, end.y); g.stroke();
     }
     g.fillStyle = '#ff3b3b'; g.strokeStyle = String(INK); g.lineWidth = 2.5;
     g.beginPath(); g.arc(K.x, K.y, 9, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -1741,6 +1867,16 @@ export function startApp(root, platformApi) {
 
   // ---------- input ----------
   const shift = () => (view === 'level' ? 0 : OX);
+  // Palm guard: a strip along every edge of the game ignores touches, so a hand holding the phone does not aim or tap.
+  // Nothing to tap lives there except the buttons at the top (the CSS keeps panels out of it, see --ak-edge).
+  const EDGE = 0.045; // of the game's width; the same distance in pixels on all four sides
+  const nearEdge = (event) => {
+    const box = canvas.getBoundingClientRect(), turned = root.classList.contains('ak-turned');
+    const fx = turned ? (event.clientY - box.top) / box.height : (event.clientX - box.left) / box.width;
+    const fy = turned ? (box.right - event.clientX) / box.width : (event.clientY - box.top) / box.height;
+    const my = (EDGE * W) / H;
+    return fx < EDGE || fx > 1 - EDGE || fy < my || fy > 1 - my;
+  };
   const toGame = (event) => {
     const box = canvas.getBoundingClientRect();
     if (root.classList.contains('ak-turned')) {
@@ -1764,7 +1900,6 @@ export function startApp(root, platformApi) {
     let a = joy.sling ? (Math.atan2(-dy, -dx) * 180) / Math.PI : (Math.atan2(Math.max(0, dy), dx) * 180) / Math.PI;
     a = clamp(a, 5, 175);
     if (step()?.ask.kind && Math.abs(a - 90) < 4) a = 90;
-    if (Math.round(a) !== Math.round(aim)) sound('click');
     aim = a;
   }
 
@@ -1813,13 +1948,25 @@ export function startApp(root, platformApi) {
 
   canvas.addEventListener('pointerdown', (event) => {
     unlockAudio();
+    if (nearEdge(event)) return; // a hand resting on the edge of the screen does nothing
     const p = toGame(event);
     if (view === 'map') { mapClick(p.x, p.y); return; }
     if (view !== 'level' || !L || state !== 'aim') return;
     if (L.recipe.mode === 'measure') {
-      const d = Math.hypot(p.x - protractor.x, p.y - protractor.y);
-      if (d < protractor.R && p.y < protractor.y + 10) {
-        protractor.drag = true; protractor.dx = protractor.x - p.x; protractor.dy = protractor.y - p.y;
+      const pr = protractor;
+      const handle = { x: pr.x + Math.cos(rad(pr.rot)) * (pr.R + 26), y: pr.y - Math.sin(rad(pr.rot)) * (pr.R + 26) };
+      const pointer = (Math.atan2(pr.y - p.y, p.x - pr.x) * 180) / Math.PI;
+      if (L.tilted && Math.hypot(p.x - handle.x, p.y - handle.y) < 30) {
+        // the round handle turns it around its centre; it never snaps
+        pr.turn = true; pr.turnFrom = pointer - pr.rot;
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+      // inside the half disc, in the protractor's own frame (it may be turned)
+      const lx = (p.x - pr.x) * Math.cos(rad(pr.rot)) - (p.y - pr.y) * Math.sin(rad(pr.rot));
+      const ly = (p.x - pr.x) * Math.sin(rad(pr.rot)) + (p.y - pr.y) * Math.cos(rad(pr.rot));
+      if (Math.hypot(lx, ly) < pr.R && ly < 10) {
+        pr.drag = true; pr.dx = pr.x - p.x; pr.dy = pr.y - p.y;
         canvas.setPointerCapture(event.pointerId);
       }
       return;
@@ -1835,6 +1982,10 @@ export function startApp(root, platformApi) {
   });
   canvas.addEventListener('pointermove', (event) => {
     const p = toGame(event);
+    if (protractor.turn) {
+      protractor.rot = (Math.atan2(protractor.y - p.y, p.x - protractor.x) * 180) / Math.PI - protractor.turnFrom;
+      return;
+    }
     if (protractor.drag) {
       protractor.x = p.x + protractor.dx; protractor.y = p.y + protractor.dy;
       return;
@@ -1842,7 +1993,7 @@ export function startApp(root, platformApi) {
     if (aiming && joy) aimJoy(p);
   });
   canvas.addEventListener('pointerup', (event) => {
-    if (protractor.drag) { protractor.drag = false; return; }
+    if (protractor.drag || protractor.turn) { protractor.drag = false; protractor.turn = false; return; }
     if (!aiming) return;
     aiming = false;
     if (joy) aimJoy(toGame(event));
@@ -1851,7 +2002,7 @@ export function startApp(root, platformApi) {
     if (pull > 18) jump(Math.round(aim));
     else pull = 0;
   });
-  canvas.addEventListener('pointercancel', () => { aiming = false; joy = null; pull = 0; protractor.drag = false; });
+  canvas.addEventListener('pointercancel', () => { aiming = false; joy = null; pull = 0; protractor.drag = false; protractor.turn = false; });
 
   pad.addEventListener('click', (event) => {
     const el = /** @type {HTMLElement} */ (event.target);
@@ -1871,6 +2022,10 @@ export function startApp(root, platformApi) {
     const act = /** @type {HTMLElement} */ (event.target).closest?.('[data-act]')?.getAttribute('data-act');
     if (!act || act === 'unlock') return;
     unlockAudio();
+    if (act === 'hints') { openBook(); return; }
+    if (act === 'book-prev' || act === 'book-next') { bookAt = clamp(bookAt + (act === 'book-next' ? 1 : -1), 0, bookPages.length - 1); renderBook(); sound('click'); return; }
+    if (act === 'book-close') { closeBook(); return; }
+    closeBook();
     if (act === 'map') { hideScreen(); showMap(); }
     if (act === 'go-map') { screen.classList.remove('ak-start'); hideScreen(); showMap(); }
     if (act === 'title') { hideScreen(); showTitle(); }

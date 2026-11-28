@@ -391,6 +391,54 @@ export function lamp(g, x, y) {
  * A platform whose top is at (x, top) and `w` wide. The look comes from the kind of place and the height.
  * @param {'in' | 'out' | 'attic'} theme
  */
+/**
+ * A perch at an angle (world 2): what the kitten stands on, or hangs under, when it is not on the floor.
+ * (x, y) is where the kitten's paws are; `base` is the angle of the surface in degrees (0 flat, up to the right is
+ * positive); `hang`: the kitten hangs under it, head down. Kinds: plank, branch, rope, beam, chandelier.
+ */
+export function perch(g, x, y, base, hang, kind) {
+  const a = -rad(base);
+  const end = (d) => ({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d });
+  ink(g);
+  // what holds it up: ropes and chains go to the ceiling (the top of the screen)
+  if (kind === 'rope' || kind === 'chandelier') {
+    g.save();
+    g.strokeStyle = kind === 'rope' ? '#c9a56b' : '#7a6a58'; g.lineWidth = kind === 'rope' ? 4 : 3;
+    if (kind === 'rope') for (const d of [-78, 78]) { const p = end(d); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x, 0); g.stroke(); }
+    else { g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, y - (hang ? 14 : 0)); g.lineTo(x, 0); g.stroke(); g.setLineDash([]); }
+    g.restore();
+  }
+  g.save();
+  g.translate(x, y);
+  g.rotate(a);
+  ink(g);
+  const top = hang ? -1 : 1;   // which side of the line the body of the perch is on: under the paws, or over them when hanging
+  if (kind === 'plank') {
+    box(g, -62, hang ? -13 : 0, 124, 13, '#ffffff', 5);
+    g.fillStyle = 'rgba(20,70,150,.18)'; g.fillRect(-58, hang ? -5 : 8, 116, 3);
+  } else if (kind === 'beam') {
+    box(g, -80, hang ? -22 : 0, 160, 22, '#b9773d', 4);
+    g.fillStyle = INK; for (const d of [-60, 0, 60]) { g.beginPath(); g.arc(d, hang ? -11 : 11, 2.5, 0, Math.PI * 2); g.fill(); }
+  } else if (kind === 'branch') {
+    g.fillStyle = '#9a5b2e';
+    g.beginPath(); g.moveTo(-78, 0); g.lineTo(78, 0); g.lineTo(70, 7 * top); g.lineTo(-78, 14 * top); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#6cc04a';
+    for (const [d, r] of [[60, 13], [-40, 10], [8, 9]]) { g.beginPath(); g.ellipse(d, -10 * top, r, r * 0.7, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  } else if (kind === 'rope') {
+    g.strokeStyle = INK; g.lineWidth = 9; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-80, 3 * top); g.lineTo(80, 3 * top); g.stroke();
+    g.strokeStyle = '#e2c084'; g.lineWidth = 5; g.stroke();
+  } else {
+    // chandelier: a golden bar with little lamps on the far side from the kitten
+    box(g, -70, hang ? -12 : 0, 140, 12, '#ffd23f', 6);
+    for (const d of [-55, -18, 18, 55]) {
+      const ly = hang ? -26 : 26;
+      g.fillStyle = '#fff6c2'; g.beginPath(); g.arc(d, ly, 8, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+  }
+  g.restore();
+}
+
 export function platform(g, x, top, w, theme, style = 'auto') {
   const h = FLOOR_Y - top;
   ink(g);

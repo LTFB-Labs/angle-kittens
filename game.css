@@ -11,6 +11,7 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
   --ak-ink: #3a2219;
   --ak-blue: #1b6fd1;
   --ak-orange: #ff6b2c;
+  --ak-edge: 5.5cqw;   /* panels stay this far from the edges: main.js ignores touches in a 4.5% strip there */
   position: relative;
   height: 100vh;
   height: 100dvh;
@@ -115,7 +116,7 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 .ak-screen {
   position: absolute; inset: 0;
   display: grid; place-items: center;
-  padding: 2cqw;
+  padding: var(--ak-edge);
   background: rgba(20, 80, 170, .55);
   backdrop-filter: blur(3px);
 }
@@ -186,7 +187,7 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 .ak-bubble.ak-center::after { display: none; }
 
 .ak-pad {
-  position: absolute; right: 1.6cqw; top: 8cqw;
+  position: absolute; right: var(--ak-edge); top: 8cqw;
   width: 17cqw; padding: 1cqw;
   border-radius: 2cqw; background: #fff; color: var(--ak-ink);
   box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
@@ -232,7 +233,7 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 .ak-maptop .ak-mini { margin-left: auto; }
 .ak-button.ak-off { opacity: .5; cursor: not-allowed; }
 
-.ak-screen.ak-captions { inset: auto 0 0 0; padding: 1.4cqw; background: none; backdrop-filter: none; place-items: end center; }
+.ak-screen.ak-captions { inset: auto 0 0 0; padding: 1.4cqw 1.4cqw var(--ak-edge); background: none; backdrop-filter: none; place-items: end center; }
 .ak-caption {
   width: min(80cqw, 100%); padding: 1.4cqw 2cqw; border-radius: 2cqw;
   background: rgba(255,255,255,.95); color: var(--ak-ink); box-shadow: 0 .6cqw 0 rgba(10, 60, 140, .3);
@@ -295,7 +296,7 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 .ak-maptop .ak-home { position: static; }
 
 /* ---------- the calculator (world 3): the child decides what to compute ---------- */
-.ak-pad.ak-pad-calc { top: 6.6cqw; bottom: 1.6cqw; width: 26cqw; padding: 1cqw; flex-direction: column; }
+.ak-pad.ak-pad-calc { top: 6.6cqw; bottom: var(--ak-edge); width: 26cqw; padding: 1cqw; flex-direction: column; }
 .ak-pad.ak-pad-calc { display: flex; }
 .ak-pad-calc .ak-calc-keys { flex: 1; grid-auto-rows: 1fr; }
 .ak-pad-calc .ak-calc-keys button { height: auto; font-size: 2.4cqw; }
@@ -333,3 +334,40 @@ body { background: #2f8fe8; touch-action: manipulation; }          /* no double-
 
 /* hidden always wins over a display set above (the HUD and the calculator use flex) */
 .angle-kittens [hidden] { display: none !important; }
+
+/* ---------- the hint book (💡) ---------- */
+.ak-bulb { font-size: 2.1cqw; }
+.ak-mapbulb { position: static; }
+.ak-book {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  padding: var(--ak-edge) 8cqw;
+  background: rgba(20, 80, 170, .55);
+  backdrop-filter: blur(3px);
+}
+.ak-book[hidden] { display: none; }
+.ak-bookcard {
+  width: 100%; max-height: 100%; box-sizing: border-box; overflow: auto;
+  display: flex; flex-direction: column; gap: 1cqw;
+  padding: 1.4cqw 2.6cqw 1.6cqw 3.6cqw;
+  border-radius: 2.4cqw;
+  background: #fff8e8; color: var(--ak-ink);
+  box-shadow: 0 1cqw 0 rgba(10, 60, 140, .35), inset 1.2cqw 0 0 #ffb27f;   /* the spine of the book */
+  animation: ak-pop .2s ease-out;
+}
+.ak-booktop { display: flex; align-items: center; gap: 1.2cqw; }
+.ak-booktitle { font-size: 2.3cqw; font-weight: 800; color: var(--ak-blue); }
+.ak-booktag { padding: .3cqw 1.2cqw; border-radius: 99px; background: #ffd23f; font-size: 1.5cqw; font-weight: 800; }
+.ak-bookclose { position: static; margin-left: auto; }
+.ak-bookpage { display: grid; grid-template-columns: 1.15fr 1fr; gap: 2.4cqw; align-items: center; }
+.ak-bookpic svg { display: block; width: 100%; height: 19cqw; border-radius: 1.6cqw; background: #fff; box-shadow: 0 .3cqw 0 rgba(58, 34, 25, .12); }
+.ak-booktext h3 { margin: 0 0 .8cqw; font-size: 2.7cqw; line-height: 1.1; color: var(--ak-orange); }
+.ak-booktext p { margin: 0; font-size: 1.75cqw; line-height: 1.32; font-weight: 600; }
+.ak-booktext b { color: var(--ak-blue); }
+.ak-booknav { display: flex; align-items: center; justify-content: center; gap: 2cqw; font-size: 1.8cqw; font-weight: 800; color: #5b6b82; }
+.ak-booknav button {
+  width: 5.2cqw; height: 4.4cqw; border: 0; border-radius: 1.4cqw;
+  background: var(--ak-orange); color: #fff; font: 800 3cqw/1 var(--ak-font);
+  box-shadow: 0 .4cqw 0 #c94612; cursor: pointer;
+}
+.ak-booknav button:disabled { opacity: .35; cursor: default; }
