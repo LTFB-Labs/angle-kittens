@@ -2818,11 +2818,13 @@ function drawBits(dt) {
 /** An iPhone 13 on its side, in points: the screen is 844 × 390 (the camera, 1170 × 540, has the same shape), round corners,
  * the notch on the right (the left edge has the paw) and the home bar at the bottom. */
 const PHONE = { h: 390, radius: 47.33, bezel: 14, notch: { long: 162, short: 33 }, home: { long: 134, short: 5, gap: 8 } };
-/** Draws the phone around the play screen (x, y, w, h in canvas pixels) and the page around it. */
 /** A touch screen: the editor is open on a phone or a tablet. */
 const onPhone = () => matchMedia('(pointer: coarse)').matches;
+/** The game alone fills the screen, no phone drawn around it: on a phone, and on a ?play link (only the game, like an app). */
+const fullScreen = () => playerOnly || onPhone();
+/** Draws the phone around the play screen (x, y, w, h in canvas pixels) and the page around it. */
 function drawPhone(x, y, w, hh) {
-  if (onPhone()) {                                     // the real phone is the frame: only the page around the game
+  if (fullScreen()) {                                  // the screen itself is the frame: only the page around the game
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
@@ -2877,11 +2879,11 @@ function draw(dt) {
 
   if (mode === 'play') {
     // the phone as big as a real one: one iPhone point is one CSS pixel (the screen is 844 × 390), smaller only when the stage is;
-    // on a phone itself (a touch screen) the game fills the screen and no phone is drawn around it
-    const frame = onPhone() ? 0 : 2 * PHONE.bezel * (cam.h / PHONE.h);
-    const top = onPhone() ? 0 : 84;
-    const room = onPhone() ? 0 : 40;
-    const z = Math.min(onPhone() ? Infinity : PHONE.h / cam.h, (cw - room) / (cam.w + frame), (ch - top - (room ? 24 : 0)) / (cam.h + frame));
+    // on a phone itself and on a ?play link the game fills the screen and no phone is drawn around it
+    const frame = fullScreen() ? 0 : 2 * PHONE.bezel * (cam.h / PHONE.h);
+    const top = fullScreen() ? 0 : 84;
+    const room = fullScreen() ? 0 : 40;
+    const z = Math.min(fullScreen() ? Infinity : PHONE.h / cam.h, (cw - room) / (cam.w + frame), (ch - top - (room ? 24 : 0)) / (cam.h + frame));
     T.z = z;
     T.x = cam.x - (cw - cam.w * z) / 2 / z;
     T.y = cam.y - (top + (ch - top - (room ? 12 : 0) - cam.h * z) / 2) / z;
