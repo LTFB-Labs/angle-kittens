@@ -9,6 +9,7 @@ import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
 import { INPUTS, CONDS, angleRange, solveJump, createTaskRunner } from './tasks.js';
+import { sfx, startMusic, stopMusic, isMuted, setMuted } from './audio.js';
 
 const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js)
 const DATA = '../scenes/';
@@ -2436,6 +2437,7 @@ function act(whoId, state, args) {
   bubbles = bubbles.filter((b) => b.who !== who);
   bubbles.push({ who, text });
   lastSaid.set(who, text);
+  sfx('say');
   const ch = a && charOf(a);
   if (ch?.talkState) {
     const now = playStates.get(who);
@@ -2482,6 +2484,8 @@ function startPlay() {
   if (!buildLevel()) return;
   mode = 'play';
   $('[data-app]').classList.add('playing');
+  renderSoundButton();
+  startMusic();
   setPlayButton(true);
   help.textContent = 'Играеш: дърпай лапичката по дъгата вляво (горе са големите ъгли, долу малките) и я пусни: котето скача. Клик върху котето го гали. P или Esc спира.';
 }
@@ -2491,6 +2495,7 @@ function stopPlay() {
   taskRun = null;
   taskJumpNow = null;
   playPan = null;
+  stopMusic();
   $('[data-done]').hidden = true;
   $('[data-stats]').hidden = true;
   mode = 'edit';
@@ -2540,6 +2545,7 @@ function renderStars() {
   $('[data-stars]').textContent = `${won} / ${total}` + (need < total ? ` · нужни ${need}` : '');
 }
 function showDone() {
+  sfx('win');
   const { total } = sim.stars;
   const won = sim.kitten.won.size;
   $('[data-done-stars]').textContent = '★'.repeat(won) + '☆'.repeat(Math.max(0, total - won));
@@ -2715,12 +2721,17 @@ function playClick(pt) {
     return;
   }
   const p = k.pos();
-  if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); return; }
+  if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); sfx('wake'); return; }
   if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) k.pet();
 }
 function playPointerMove(e) {
   const pt = stagePoint(e);
-  if (aim) { aim = { angle: angleAt(pt.sx, pt.sy) }; return; }
+  if (aim) {
+    const a = angleAt(pt.sx, pt.sy);
+    if (Math.floor(a / 5) !== Math.floor(aim.angle / 5)) sfx('tick');   // a soft click every 5°
+    aim = { angle: a };
+    return;
+  }
   if (!playPan) return;
   if (!playPan.moved && Math.hypot(pt.sx - playPan.sx, pt.sy - playPan.sy) < 4) return;
   playPan.moved = true;
@@ -2737,7 +2748,7 @@ function playPointerUp() {
   pawAngle = aim.angle;
   aim = null;
   // while there are tasks the paw answers the helper; the helper moves the kitten
-  if (taskRun) { taskRun.answer(pawAngle); runTasks(); return; }
+  if (taskRun) { if (taskRun.phase === 'answer') sfx(taskRun.answer(pawAngle) ? 'right' : 'wrong'); runTasks(); return; }
   k.jumpAt(pawAngle, jumpSpeed());
 }
 
@@ -2753,20 +2764,22 @@ function stepPlay(dt) {
   stepFlow(dt, events);
   stepTasks();
   for (const ev of events) {
-    if (ev.type === 'land') puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6));
-    if (ev.type === 'jump') puff(ev.x, ev.y, 4, 0.7);
+    if (ev.type === 'land') { puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6)); sfx('land', ev.impact / 8); }
+    if (ev.type === 'jump') { puff(ev.x, ev.y, 4, 0.7); sfx('jump'); }
     if (ev.type === 'success') {
+      sfx('star');
       burst('heart', ev.x, ev.y, 6);
       burst('star', ev.x, ev.y - 30, 6);
       renderStars();
       // a flow with a "done" box ends the level itself; otherwise enough stars do
       if (!hasDone(scene.flow) && sim.stars.need && k.won.size >= sim.stars.need) finishLevel();
     }
-    if (ev.type === 'pet') burst('heart', ev.x, ev.y, 4);
-    if (ev.type === 'break') puff(ev.x, ev.y, 10, 1.3);
-    if (ev.type === 'fall') puff(ev.x, ev.y, 4, 0.6);
-    if (ev.type === 'lost') renderStars();
-    if (ev.type === 'bonus') { burst('star', ev.x, ev.y + 20, 8); puff(ev.x, ev.y, 6, 0.8); renderStars(); }
+    if (ev.type === 'pet') { burst('heart', ev.x, ev.y, 4); sfx('pet'); }
+    if (ev.type === 'break') { puff(ev.x, ev.y, 10, 1.3); sfx(breaksLikeGlass(ev.id) ? 'glass' : 'break', 0.8); }
+    if (ev.type === 'fall') { puff(ev.x, ev.y, 4, 0.6); sfx('fall'); }
+    if (ev.type === 'lost') { renderStars(); sfx('lost'); }
+    if (ev.type === 'bonus') { burst('star', ev.x, ev.y + 20, 8); puff(ev.x, ev.y, 6, 0.8); renderStars(); sfx('bonus'); }
+    if (ev.type === 'miss' && !taskRun) sfx('miss');
   }
   // the camera stays on its frame until the kitten moves, then follows it, a little ahead of where it looks
   const p = k.pos();
@@ -2781,6 +2794,11 @@ function stepPlay(dt) {
     clampCam();
   }
   if (k.idleT > 12 && Math.random() < dt * 1.1) bits.push({ kind: 'z', x: p.x + 14 * k.face, y: p.y - 16, vx: 9 * k.face, vy: -20, life: 1.8, age: 0, size: 11 });
+}
+/** Glass, jars and bottles ring when they break; wood and clay knock. */
+function breaksLikeGlass(id) {
+  const name = itemOf(scene.placed.find((p) => p.id === id) || {})?.name || '';
+  return /чаш|бутил|буркан|ваз|стък|кана|картин/i.test(name);
 }
 function puff(x, y, n, power) {
   for (let i = 0; i < n; i++) {
@@ -4199,6 +4217,19 @@ function startTour() {
   go(0);
 }
 
+// ---------------------------------------------------------------- sound on and off (remembered)
+function renderSoundButton() {
+  const b = $('[data-act=sound]');
+  if (!b) return;
+  b.innerHTML = ICONS[isMuted() ? 'volume-x' : 'volume-2'];
+  b.dataset.tip = isMuted() ? 'Пусни звука (M)' : 'Спри звука (M)';
+}
+function toggleSound() {
+  setMuted(!isMuted());
+  renderSoundButton();
+}
+renderSoundButton();
+
 // ---------------------------------------------------------------- toolbar and keys
 const ACTS = {
   help: () => toggleHelpMenu(),
@@ -4210,6 +4241,7 @@ const ACTS = {
   play: () => (mode === 'play' ? stopPlay() : startPlay()),
   stop: stopPlay,
   restart: () => restartKitten(),
+  sound: () => toggleSound(),
   keep: () => { $('[data-done]').hidden = true; },
   next: nextLevel,
   save: saveScene,
@@ -4239,6 +4271,7 @@ window.addEventListener('keydown', (e) => {
   if (typing || space !== 'scene') return;
   if (mode === 'play') {
     if (e.key === 'r' || e.key === 'R') restartKitten();
+    else if (e.key === 'm' || e.key === 'M') toggleSound();
     else if (!playerOnly && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) stopPlay();
     else return;
     e.preventDefault();

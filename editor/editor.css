@@ -54,8 +54,8 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .app.playing { grid-template-columns: 1fr; }
 .app.playing .right, .app.playing .events, .app.playing .inspector, .app.playing .scene-label, .app.playing .help { display: none; }
 .app.playing .menu-wrap, .app.playing .topbar .bar-sep { display: none; }
-.topbar [data-act=restart] { display: none; }
-.app.playing .topbar [data-act=restart] { display: inline-flex; }
+.topbar [data-act=restart], .topbar [data-act=sound] { display: none; }
+.app.playing .topbar [data-act=restart], .app.playing .topbar [data-act=sound] { display: inline-flex; }
 /* only the game (a ?play link): the whole page, no editor bits, the restart button top right */
 .app.player { height: 100dvh; padding: 0; }
 .app.player .stage { border-radius: 0; }
