@@ -1,167 +1,168 @@
 // The editor's help: the guide (text, by topic) and the tour (one part of the screen at a time).
-// The text is for the people who make levels, so it is in Bulgarian; it follows editor/README.md.
+// The text is for the people who make levels, so it is in English like the rest of the editor; it follows editor/README.md.
+// What the player sees in the game stays in Bulgarian and is quoted as it is („Браво!“, „Следващо ниво“).
 
 /** The guide: one section per topic. `html` is trusted text written here. */
 export const GUIDE = [
   {
     id: 'start',
-    title: 'Първи стъпки',
+    title: 'First steps',
     html: `
-      <p>Тук се правят нивата на Angle Kittens: сцена с фон, предмети с физика, невидима земя, цели за котето и събития. После нивото се играе направо тук.</p>
+      <p>This is where Angle Kittens levels are made: a scene with a background, items with physics, invisible ground, goals for the kitten and events. Then you play the level right here.</p>
       <ol>
-        <li><b>Файл → Нова сцена</b> или отвори някоя от списъка във <b>Файл</b>.</li>
-        <li>Избери <b>фон</b>: клик на името на сцената (етикетът над нея) отваря настройките вдясно.</li>
-        <li>Начертай <b>земя</b> с инструмента линия (L), там, където котето ще стъпва.</li>
-        <li>Провлачи <b>предмети</b> от таба Предмети в сцената.</li>
-        <li>Направи някои от тях <b>цели</b> (в свойствата им: „Цел за котето“).</li>
-        <li>Натисни <b>▶</b> и опитай нивото. <b>Запази</b> (⌘S), когато си доволен.</li>
+        <li><b>File → New scene</b>, or open one from the list in <b>File</b>.</li>
+        <li>Pick a <b>background</b>: clicking the scene's name (the label above it) opens its settings on the right.</li>
+        <li>Draw the <b>ground</b> with the line tool (L), where the kitten will stand.</li>
+        <li>Drag <b>items</b> from the Items tab into the scene.</li>
+        <li>Make some of them <b>goals</b> (in their settings: "Goal for the kitten").</li>
+        <li>Press <b>▶</b> and try the level. <b>Save</b> (⌘S) when you are happy.</li>
       </ol>
-      <p class="guide-note">Плъзгачите имат „?“ до името: посочи името и ще видиш какво значи настройката и кои стойности са обичайни.</p>`,
+      <p class="guide-note">Sliders have a "?" next to their name: point at the name to see what the setting means and which values are usual.</p>`,
   },
   {
     id: 'scene',
-    title: 'Сцената и камерата',
+    title: 'The scene and the camera',
     html: `
-      <p><b>Сцената е платното.</b> Размерът ѝ се сменя, като дърпаш малките квадратчета по рамката ѝ. Може да е по-голяма от екрана на играта.</p>
-      <p><b>Камерата</b> е лилавата рамка: колкото екрана на играта, 1170 × 540, едно към едно. Тя казва откъде започва нивото; мести се, като дърпаш етикета „Камера“. В игра стои там, докато котето тръгне, после го следва.</p>
-      <p><b>Настройките на сцената</b> (клик на етикета с името ѝ): име, описание, размер, фон (как стои, отместване), цвят зад фона, гравитация, твърди краища (ляво, дясно, долу, горе), сила на скока и размер на котето, и редът на нивата.</p>
-      <p><b>Изгледът:</b> влачи празно място или ползвай колелцето, за да местиш; ⌘ + колелце (или щипване) увеличава; бутонът с процента показва цялата сцена.</p>`,
+      <p><b>The scene is the canvas.</b> Resize it by dragging the small squares on its frame. It can be bigger than the game screen.</p>
+      <p><b>The camera</b> is the purple frame: as big as the game screen, 1170 × 540, one to one. It says where the level starts; move it by dragging its "Camera" label. In play it stays there until the kitten moves, then follows it.</p>
+      <p><b>Scene settings</b> (click the label with its name): name, description, size, background (fit, offset), colour behind the background, gravity, solid edges (left, right, bottom, top), jump strength and kitten size, and the level order.</p>
+      <p><b>The view:</b> drag an empty spot or use the wheel to move it; ⌘ + wheel (or pinch) zooms; the button with the percentage shows the whole scene.</p>`,
   },
   {
     id: 'items',
-    title: 'Предмети',
+    title: 'Items',
     html: `
-      <p>В таба <b>Предмети</b> са картинките. Провлачи предмет в сцената; клик показва свойствата му вляво, двоен клик отваря прозореца на предмета.</p>
-      <h4>Свойства на поставения предмет (само този, в тази сцена)</h4>
+      <p>The <b>Items</b> tab holds the pictures. Drag an item into the scene; a click shows its settings in the right panel (in place of the tab), a double click opens the item's window.</p>
+      <h4>Settings of a placed item (only this one, in this scene)</h4>
       <ul>
-        <li>място, ъгъл, размер, <b>огледално</b>;</li>
-        <li><b>взаимодейства</b>: изключено го прави само украса (часовник на стената), без тяло: всичко минава през него;</li>
-        <li><b>закован тук</b>: този предмет не мърда, каквото и да казва видът му;</li>
-        <li><b>бонус</b>: виси във въздуха, котето минава през него и го взима;</li>
-        <li><b>скрит в началото</b>: няма го, докато събитията не го покажат;</li>
-        <li><b>цел за котето</b>: докосване или счупване;</li>
-        <li><b>слой</b>: кое над кое се рисува.</li>
+        <li>position, angle, size, <b>mirrored</b>;</li>
+        <li><b>interactive</b>: turned off it is decoration only (a clock on the wall), with no body: everything passes through it;</li>
+        <li><b>nailed here</b>: this item does not move, whatever its kind says;</li>
+        <li><b>bonus</b>: hangs in the air, the kitten passes through and collects it;</li>
+        <li><b>hidden at the start</b>: not there until the events show it;</li>
+        <li><b>goal for the kitten</b>: touch or break;</li>
+        <li><b>layer</b>: what is drawn over what.</li>
       </ul>
-      <h4>Прозорецът на предмета (важи навсякъде, където го има)</h4>
+      <h4>The item's window (applies wherever it is used)</h4>
       <ul>
-        <li><b>Вид:</b> неподвижен (като мебел), пада и се бута, или <b>закачен и се бута</b>: виси на кафявото пиронче, което влачиш по картинката; люлее се, а силен удар го сваля („Сила, която го откача“, 0 = никога; „Колко се клати“).</li>
-        <li><b>Триене, отскок, тегло.</b></li>
-        <li><b>Котето скача през него отдолу:</b> за рафтове и маси.</li>
-        <li><b>Чупене:</b> „Чупи се“, „Здравина“ и „Чупи се от удар с котето“. Счупеното се разпада на парчета от собствената си картинка.</li>
-        <li><b>Очертание за физиката:</b> зелената линия е тялото на предмета. Влачи точките; двоен клик на линията добавя точка, десен клик маха.</li>
+        <li><b>Kind:</b> "Static (like furniture)", "Falls and can be pushed", or <b>"Hanging and can be pushed"</b>: hangs on the brown nail you drag over the picture; it swings, and a hard hit knocks it down ("Force that knocks it off", 0 = never; "How much it swings").</li>
+        <li><b>Friction, Bounce, Weight (density).</b></li>
+        <li><b>The kitten jumps through it from below:</b> for shelves and tables.</li>
+        <li><b>Breaking:</b> "Breaks", "Strength" and "Breaks when the kitten hits it". A broken item falls apart into pieces of its own picture.</li>
+        <li><b>Outline for physics:</b> the green line is the item's body. Drag the points; double click on the line adds a point, right click removes one. "Detail" traces it again.</li>
       </ul>`,
   },
   {
     id: 'ground',
-    title: 'Земя и стени',
+    title: 'Ground and walls',
     html: `
-      <p>Фонът е само картинка: котето стъпва на <b>невидима земя</b>. Инструментът <b>линия</b> (L): клик слага точка, влаченето рисува свободно, двоен клик или Enter завършва, Esc отказва.</p>
+      <p>The background is only a picture: the kitten stands on <b>invisible ground</b>. The <b>line</b> tool (L): click places a point, dragging draws freely, double click or Enter finishes, Esc cancels.</p>
       <ul>
-        <li><b>гладка (вълни)</b> прави линията на вълни;</li>
-        <li><b>триене</b> и <b>отскок</b>;</li>
-        <li><b>котето скача през нея отдолу</b> (включено по подразбиране): отдолу котето минава и стъпва отгоре; отгоре и отстрани е твърда;</li>
-        <li><b>цел за котето</b>: котето трябва да кацне на нея.</li>
+        <li><b>smooth (curves)</b> makes the line curvy;</li>
+        <li><b>friction</b> and <b>bounce</b>;</li>
+        <li><b>the kitten jumps through it from below</b> (on by default): from below the kitten passes and lands on top; from above and the sides it is solid;</li>
+        <li><b>goal for the kitten</b>: the kitten has to land on it.</li>
       </ul>
-      <p>Влачи точка, за да я местиш; влачи линията, за да местиш цялата. Бутонът с фигурите в лентата показва телата на физиката.</p>`,
+      <p>Drag a point to move it; drag the line to move all of it. The button with the shapes in the toolbar shows the physics bodies.</p>`,
   },
   {
     id: 'goals',
-    title: 'Цели, звездички и бонуси',
+    title: 'Goals, stars and bonuses',
     html: `
-      <p>Всяка цел дава една звездичка. <b>Докосване</b> (жълта): котето трябва да кацне на нея. <b>Счупване</b> (оранжева): предметът трябва да се счупи, както и да стане.</p>
-      <p>Табът <b>Цели</b> показва всички цели по ред: ↑ ↓ сменят реда, ✕ маха целта.</p>
+      <p>Each goal gives one star. <b>Touch</b> (yellow): the kitten has to land on it. <b>Break</b> (orange): the item has to break, however it happens.</p>
+      <p>The <b>Goals</b> panel (the Goals button under the scene) shows all goals in order: ↑ ↓ change the order, ✕ removes a goal.</p>
       <ul>
-        <li><b>по ред:</b> звездичка дава само целта, на която е редът;</li>
-        <li><b>да се чупят само по ред:</b> целите за счупване не се чупят преди реда си;</li>
-        <li><b>показвай само текущата цел:</b> в игра се вижда само нейната звездичка;</li>
-        <li><b>Нивото е готово при звездички:</b> колко трябват за „Браво!“.</li>
+        <li><b>in order:</b> only the goal whose turn it is gives a star;</li>
+        <li><b>break only in order:</b> goals to break do not break before their turn;</li>
+        <li><b>show only the current goal:</b> in play only its star shows;</li>
+        <li><b>Level done at stars:</b> how many are needed for „Браво!“.</li>
       </ul>
-      <p><b>Бонусите</b> (лилав ромб) се броят отделно и не решават кога нивото е готово.</p>`,
+      <p><b>Bonuses</b> (purple diamond) are counted separately and do not decide when the level is done.</p>`,
   },
   {
     id: 'characters',
-    title: 'Герои',
+    title: 'Characters',
     html: `
-      <p>Табът <b>Герои</b> държи анимирани герои като котката-помощник. Героят има <b>състояния</b>: всяко е анимация от кадри (няколко PNG или лист, нарязан на колони × редове), с кадри в секунда и „повтаря се“.</p>
+      <p>The <b>Characters</b> tab holds animated characters like the helper cat. A character has <b>states</b>: each is an animation of frames (several PNGs, or a sheet sliced into columns × rows), with frames per second and "loops".</p>
       <ul>
-        <li><b>основно</b> състояние: в него героят стои;</li>
-        <li><b>при говорене</b>: върви, докато героят казва нещо;</li>
-        <li><b>управляем</b>: играчът го движи; иначе прави каквото кажат събитията.</li>
+        <li><b>default</b> state: the one the character stands in;</li>
+        <li><b>when talking</b>: plays while the character says something;</li>
+        <li><b>controllable</b>: the player moves it; otherwise it does what the events say.</li>
       </ul>
-      <p>Провлачи героя в сцената; там има място, размер, огледален и състояние в началото.</p>`,
+      <p>Drag the character into the scene; there it has a position, size, mirrored and a state at the start.</p>`,
   },
   {
     id: 'overlays',
     title: 'Overlays',
     html: `
-      <p><b>Overlays</b> са слой над играта, закачен за екрана: не се мести със сцената и няма физика. Така се правят рамки, табели, герой, който винаги се вижда.</p>
+      <p><b>Overlays</b> are a layer over the game, fixed to the screen: they do not move with the scene and have no physics. Frames, signs and a character that is always visible are made this way.</p>
       <ul>
-        <li>Качи картинка с „Нов (PNG)“ и клик я слага на екрана.</li>
-        <li>Квадратчето долу вдясно я разтяга (със Shift в пропорция), кръгчето отгоре я завърта.</li>
-        <li>Зелената линия е <b>повърхността</b>, на която се стъпва; оранжевата точка е <b>мястото за герой</b>.</li>
+        <li>Pick a picture with "From gallery"; a click puts it on the screen.</li>
+        <li>The square at the bottom right stretches it (Shift keeps the proportion), the circle on top rotates it.</li>
+        <li>The green line is the <b>surface</b> that can be stood on; the orange dot is the <b>character spot</b>.</li>
       </ul>
-      <p>Overlays се избират и местят само докато табът е отворен; иначе са бледи и не пречат.</p>`,
+      <p>Overlays are selected and moved only while their tab is open; otherwise they are faded and out of the way.</p>`,
   },
   {
     id: 'events',
-    title: 'Събития',
+    title: 'Events',
     html: `
-      <p><b>Събития…</b> (в таба Цели или във Файл) отваря блок-схемата под сцената: какво казват и правят героите. Започва от „Начало на нивото“; [+] под кутия добавя нова.</p>
+      <p><b>Events…</b> (in the Goals panel, or the Events button under the scene) opens the flowchart under the scene: what the characters say and do. It starts from "Level start"; [+] under a box adds a new one.</p>
       <ul>
-        <li><b>Герой → състояние:</b> „казва“ с текст (балонче над главата) или друго състояние за няколко секунди;</li>
-        <li><b>Чакай:</b> цел, пропуск, счупване, бонус, секунди; „+ събитие“ добавя клон;</li>
-        <li><b>Ако:</b> пропуски, звездички или бонуси поне n, или взета цел; клонове да и не;</li>
-        <li><b>Покажи / скрий</b> предмет, герой или overlay;</li>
-        <li><b>Задачите:</b> тук тръгват задачите от таба Задачи, после събитията продължават;</li>
-        <li><b>Нивото е готово.</b></li>
+        <li><b>Character → state:</b> "says" with a text (a bubble over the head) or another state for a few seconds;</li>
+        <li><b>Wait:</b> a goal, a miss, a break, a bonus, "kitten touches" (anything, any copy of an item, or one thing, line or shape by name), "kitten comes near" (an item or a character and how many pixels; a dashed circle in the scene), seconds; "+ event" adds a branch;</li>
+        <li><b>If:</b> misses, stars or bonuses at least n, or a goal taken; yes and no branches;</li>
+        <li><b>Show / hide</b> an item, a character or an overlay;</li>
+        <li><b>Tasks:</b> the tasks from the Tasks panel start here, then the events go on;</li>
+        <li><b>Level complete.</b></li>
       </ul>
-      <p>Клон, който свърши, се връща към най-близкото „Чакай“ над него.</p>`,
+      <p>A branch that ends goes back to the nearest "Wait" above it.</p>`,
   },
   {
     id: 'tasks',
-    title: 'Задачи',
+    title: 'Tasks',
     html: `
-      <p>В таба <b>Задачи</b> помощникът иска нещо от играча, а играчът отговаря с лапичката (засега ъгъл). Всяка задача: какво иска, условие (остър, прав, тъп, между … и …, точно), какво става <b>ако да</b> (кой какво казва и до кое място скача котето) и <b>ако не</b> (кой какво казва; чака нов опит).</p>
-      <p><b>Места</b> са точки, където котето застава; „Място“ добавя ново, а в сцената се влачат. Докато табът е отворен, се вижда пътят на всеки скок: на задачата, която попълваш, с ивица колкото котето, за да видиш какво ще събори.</p>
-      <p>Задачите тръгват от кутията „Задачите“ в събитията или с нивото, ако няма такава кутия. След последната играчът управлява котето сам.</p>`,
+      <p>In the <b>Tasks</b> panel (the Tasks button under the scene) the helper asks the player for something, and the player answers with the paw (an angle, for now). Each task: what it asks, a condition (acute, right, obtuse, between … and …, exact), what happens <b>if yes</b> (who says what and which place the kitten jumps to) and <b>if no</b> (who says what; it waits for another try).</p>
+      <p><b>Task points</b> are where the kitten stands; "Task point" adds a new one, and they are dragged in the scene. While the panel is open, the path of every jump shows: for the task you are filling in, with a band as wide as the kitten, so you can see what it will knock over.</p>
+      <p>The tasks start from the "Tasks" box in the events, or with the level if there is no such box. After the last one the player controls the kitten alone.</p>`,
   },
   {
     id: 'play',
-    title: 'Игра',
+    title: 'Playing',
     html: `
-      <p><b>▶</b> (или P) пуска нивото в рамка на iPhone 13 в истински размер. ■ спира, ↺ (или R) започва отначало.</p>
-      <p>Котето се управлява с <b>лапичката</b> на левия край: дърпай я по дъгата (горе големи ъгли, долу малки) и я пусни, котето скача. Силата е „Сила на скока“ в настройките на сцената. Тече тиха музика и има звуци; бутонът с високоговорител горе (или M) ги спира. Клик върху котето го гали; клик върху балонче го скрива, а клик върху герой показва пак последната му реплика. Влаченето по сцената мести камерата; щом хванеш лапичката, тя се връща при котето.</p>
-      <p>Котето се зашеметява само ако падне от високо. Горе се виждат взетите звездички и бонуси; при нужните звездички излиза „Браво!“ с „Следващо ниво“, ако има.</p>`,
+      <p><b>▶</b> (or P) starts the level in an iPhone 13 frame at real size. ■ stops, ↺ (or R) starts over.</p>
+      <p>The kitten is controlled with the <b>paw</b> at the left edge: drag it along the arc (big angles at the top, small at the bottom) and let go, and the kitten jumps. The strength is "Jump strength" in the scene settings. Quiet music plays and there are sounds; the speaker button at the top (or M) turns them off. Clicking the kitten pets it; clicking a bubble hides it, and clicking a character shows its last line again. Dragging over the scene moves the camera; once you grab the paw, it goes back to the kitten.</p>
+      <p>The kitten is only stunned when it falls from high up. The stars and bonuses taken show at the top; with the needed stars „Браво!“ comes up with „Следващо ниво“, if there is a next level.</p>`,
   },
   {
     id: 'files',
-    title: 'Нива, запазване и папки',
+    title: 'Levels, saving and folders',
     html: `
       <ul>
-        <li><b>Запази</b> (⌘S) записва сцената. Горе се вижда дали има незапазени промени.</li>
-        <li><b>Ред на нивата</b> (в настройките на сцената): кое поред е нивото; „Следващо ниво“ след „Браво!“ върви по този ред.</li>
-        <li><b>Изтегли като папка (.zip)</b>: нивото с картинките, които ползва. <b>Отвори от папка (.zip)…</b> го отваря като нова сцена.</li>
-        <li><b>Копие на сцената</b>, <b>Нов предмет (PNG)</b>, <b>Нов фон (PNG)</b> и <b>Изтрий сцената</b> са във Файл.</li>
+        <li><b>Save</b> (⌘S) writes the scene. The top shows whether there are unsaved changes.</li>
+        <li><b>Level order</b> (its own tab on the right): which number the level is; „Следващо ниво“ after „Браво!“ follows this order.</li>
+        <li><b>Download as folder (.zip)</b>: the level with the pictures it uses. <b>Open from folder (.zip)…</b> opens it as a new scene.</li>
+        <li><b>Duplicate scene</b> and <b>Delete scene…</b> are in File.</li>
       </ul>`,
   },
   {
     id: 'keys',
-    title: 'Клавиши',
+    title: 'Keys',
     html: `
       <table class="guide-keys">
-        <tr><td>V / L</td><td>избор / земя</td></tr>
-        <tr><td>P</td><td>играй</td></tr>
-        <tr><td>R</td><td>отначало (в игра)</td></tr>
-        <tr><td>⌘Z / ⇧⌘Z</td><td>отмени / върни</td></tr>
-        <tr><td>⌘S</td><td>запази</td></tr>
-        <tr><td>⌘D</td><td>копие</td></tr>
-        <tr><td>F</td><td>огледално</td></tr>
-        <tr><td>Delete</td><td>махни</td></tr>
-        <tr><td>стрелките</td><td>местят избраното (със Shift по 10)</td></tr>
-        <tr><td>⌘] / ⌘[</td><td>по-горе / по-долу в слоя (със Shift най-отгоре / най-отдолу)</td></tr>
-        <tr><td>интервал + влачене</td><td>мести изгледа</td></tr>
-        <tr><td>⌘ + колелце</td><td>увеличава</td></tr>
-        <tr><td>Esc</td><td>затваря свойствата, спира играта</td></tr>
+        <tr><td>V / L</td><td>select / ground</td></tr>
+        <tr><td>P</td><td>play</td></tr>
+        <tr><td>R</td><td>start over (in play)</td></tr>
+        <tr><td>⌘Z / ⇧⌘Z</td><td>undo / redo</td></tr>
+        <tr><td>⌘S</td><td>save</td></tr>
+        <tr><td>⌘D</td><td>duplicate</td></tr>
+        <tr><td>F</td><td>mirror</td></tr>
+        <tr><td>Delete</td><td>remove</td></tr>
+        <tr><td>arrows</td><td>move the selection (with Shift by 10)</td></tr>
+        <tr><td>⌘] / ⌘[</td><td>up / down a layer (with Shift to the top / bottom)</td></tr>
+        <tr><td>space + drag</td><td>moves the view</td></tr>
+        <tr><td>⌘ + wheel</td><td>zooms</td></tr>
+        <tr><td>Esc</td><td>closes the settings, stops playing</td></tr>
       </table>`,
   },
 ];
@@ -171,23 +172,23 @@ export const GUIDE = [
  * `prep` is asked of the editor before the step (open a tab, close the panels).
  */
 export const TOUR = [
-  { title: 'Редакторът на нива', text: 'Кратка обиколка: всяка стъпка показва една част от екрана. Напред с → или Enter, назад с ←, Esc спира.', prep: 'home' },
-  { target: '.topbar .menu-wrap', title: 'Файл', text: 'Нова сцена, копие, запазване, изтегляне и отваряне на ниво като папка, настройки на сцената, събития и всички сцени за отваряне.' },
-  { target: '[data-act=play]', title: 'Играй', text: 'Пуска нивото в рамка на телефон в истински размер (P). Котето скача с лапичката на левия край.' },
-  { target: '[data-tool=select]', title: 'Избор', text: 'Клик избира, влачене мести (V). Избраното показва свойствата си в панел вляво.' },
-  { target: '[data-tool=line]', title: 'Земя', text: 'Невидимата земя, на която стъпва котето (L): клик слага точка, влачене рисува, двоен клик завършва.' },
-  { target: '[data-act=fit]', title: 'Мащаб', text: 'Колко е увеличено; клик показва цялата сцена. ⌘ + колелце увеличава.' },
-  { target: '[data-act=undo]', title: 'Отмени и върни', text: '⌘Z и ⇧⌘Z.' },
-  { target: '.toolbar label:has([data-opt=gravity])', title: 'Гравитация', text: 'Включена: пуснатите предмети падат и се подреждат сами, а мястото, където спрат, се записва.' },
-  { target: '.toolbar label:has([data-opt=bodies])', title: 'Телата', text: 'Показва телата на физиката: какво точно докосва котето.' },
-  { target: '[data-act=save]', title: 'Запази', text: 'Записва сцената (⌘S). Под лентата пише дали има незапазени промени.' },
-  { target: '[data-canvas]', title: 'Сцената', text: 'Платното на нивото. Дърпай краищата ѝ, за да смениш размера; лилавата рамка „Камера“ казва откъде започва нивото.' },
-  { target: '[data-scene-label]', title: 'Настройки на сцената', text: 'Клик на името отваря вдясно фона, гравитацията, краищата, силата на скока и реда на нивата.' },
-  { target: '[data-items-panel]', title: 'Предмети', text: 'Провлачи предмет в сцената. Клик показва свойствата му, двоен клик отваря прозореца му: вид, тегло, чупене, очертание.', prep: 'tab:items' },
-  { target: '[data-items-panel]', title: 'Герои', text: 'Анимирани герои като котката-помощник: състояния от кадри, които събитията сменят.', prep: 'tab:characters' },
-  { target: '[data-items-panel]', title: 'Overlays', text: 'Слой над играта, закачен за екрана: рамки, табели, герой, който винаги се вижда.', prep: 'tab:overlays' },
-  { target: '[data-items-panel]', title: 'Цели', text: 'Целите на котето по ред, колко звездички трябват и бутонът „Събития…“ за блок-схемата на нивото.', prep: 'tab:goals' },
-  { target: '[data-items-panel]', title: 'Задачи', text: 'Помощникът иска ъгъл от играча; верен отговор праща котето до място. Пътят на скока се вижда в сцената.', prep: 'tab:tasks' },
-  { target: '[data-help]', title: 'Подсказки', text: 'Тук винаги пише какво прави инструментът, с който работиш.' },
-  { target: '[data-act=help]', title: 'Помощ', text: 'Оттук пускаш обиколката отново и отваряш ръководството, подредено по теми.' },
+  { title: 'The level editor', text: 'A short tour: each step shows one part of the screen. Next with → or Enter, back with ←, Esc stops.', prep: 'home' },
+  { target: '.topbar .menu-wrap', title: 'File', text: 'New scene, duplicate, save, download and open a level as a folder, and all the scenes to open.' },
+  { target: '[data-act=play]', title: 'Play', text: 'Starts the level in a phone frame at real size (P). The kitten jumps with the paw at the left edge.' },
+  { target: '[data-tool=select]', title: 'Select', text: 'Click selects, drag moves (V). The selection shows its settings in the right panel.' },
+  { target: '[data-tool=line]', title: 'Ground', text: 'The invisible ground the kitten stands on (L): click places a point, drag draws, double click finishes.' },
+  { target: '[data-act=fit]', title: 'Zoom', text: 'How far it is zoomed; a click shows the whole scene. ⌘ + wheel zooms.' },
+  { target: '[data-act=undo]', title: 'Undo and redo', text: '⌘Z and ⇧⌘Z.' },
+  { target: '.toolbar label:has([data-opt=gravity])', title: 'Gravity', text: 'On: dropped items fall and settle by themselves, and the place where they stop is saved.' },
+  { target: '.toolbar label:has([data-opt=bodies])', title: 'Bodies', text: 'Shows the physics bodies: exactly what the kitten touches.' },
+  { target: '[data-act=save]', title: 'Save', text: 'Saves the scene (⌘S). Under the bar it says whether there are unsaved changes.' },
+  { target: '[data-canvas]', title: 'The scene', text: 'The level\'s canvas. Drag its edges to resize it; the purple "Camera" frame says where the level starts.' },
+  { target: '[data-scene-label]', title: 'Scene settings', text: 'Clicking the name opens the background, gravity, edges, jump strength and level order on the right.' },
+  { target: '[data-items-panel]', title: 'Items', text: 'Drag an item into the scene. Click shows its settings, double click opens its window: kind, weight, breaking, outline.', prep: 'tab:items' },
+  { target: '[data-items-panel]', title: 'Characters', text: 'Animated characters like the helper cat: states made of frames, which the events change.', prep: 'tab:characters' },
+  { target: '[data-items-panel]', title: 'Overlays', text: 'A layer over the game, fixed to the screen: frames, signs, a character that is always visible.', prep: 'tab:overlays' },
+  { target: '[data-dock-box=goals]', title: 'Goals', text: 'Under the scene: the kitten\'s goals in order, how many stars are needed and the "Events…" button for the level\'s flowchart.', prep: 'dock:goals' },
+  { target: '[data-dock-box=tasks]', title: 'Tasks', text: 'Under the scene: the helper asks the player for an angle; a right answer sends the kitten to a task point. The jump\'s path shows in the scene.', prep: 'dock:tasks' },
+  { target: '[data-help]', title: 'Hints', text: 'This always says what the tool you are using does.' },
+  { target: '[data-act=help]', title: 'Help', text: 'From here you start the tour again and open the guide, ordered by topic.' },
 ];

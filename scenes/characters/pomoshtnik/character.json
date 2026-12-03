@@ -1,0 +1,78 @@
+{
+ "name": "Котка-помощник",
+ "description": "Котката, която подсказва на котето. Не се управлява: прави каквото ѝ кажат събитията на нивото.",
+ "size": 70,
+ "controllable": false,
+ "states": [
+  {
+   "id": "sit",
+   "name": "sits",
+   "frames": [
+    "pomoshtnik-sedi-big-sit.png"
+   ],
+   "fps": 4,
+   "loop": true
+  },
+  {
+   "id": "idle",
+   "name": "stands",
+   "frames": [
+    "pomoshtnik-stoi-idle0.png",
+    "pomoshtnik-stoi-idle1.png",
+    "pomoshtnik-stoi-idle2.png",
+    "pomoshtnik-stoi-idle3.png"
+   ],
+   "fps": 4,
+   "loop": true
+  },
+  {
+   "id": "happy",
+   "name": "happy",
+   "frames": [
+    "pomoshtnik-raduva-happy0.png",
+    "pomoshtnik-raduva-happy1.png",
+    "pomoshtnik-raduva-happy2.png"
+   ],
+   "fps": 8,
+   "loop": true
+  },
+  {
+   "id": "sad",
+   "name": "sad",
+   "frames": [
+    "pomoshtnik-tazhna-sad.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "sleep",
+   "name": "sleeps",
+   "frames": [
+    "pomoshtnik-spi-big-sleep.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "surprised",
+   "name": "surprised",
+   "frames": [
+    "pomoshtnik-iznenadana-big-surprised.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "wink",
+   "name": "winks",
+   "frames": [
+    "pomoshtnik-namigva-big-wink.png"
+   ],
+   "fps": 6,
+   "loop": true
+  }
+ ],
+ "defaultState": "sit",
+ "talkState": null
+}

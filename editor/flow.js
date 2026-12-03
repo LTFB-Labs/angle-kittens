@@ -11,15 +11,21 @@
 //   { type: 'show', target, visible, next }              shows or hides a placed thing or character (by id)
 //   { type: 'tasks', next }                               the game tasks run (tasks.js); the flow goes on after the last one
 //   { type: 'done' }                                      the level is done
-// event: { kind: 'goal' (goal id or any) | 'miss' | 'break' (thing id, or any of an item, or any) | 'bonus' | 'bonuses' | 'time',
-//          id, item, seconds }
-// cond:  { kind: 'misses' | 'stars' | 'bonuses' (at least n) | 'goal' (this goal is reached), n, id }
+//   { type: 'fail' }                                      the level is failed (the fail window)
+// event: { kind: 'goal' (goal id or any) | 'miss' | 'break' (thing id, or any of an item, or any) | 'bonus' | 'bonuses' | 'time'
+//          | 'near' (the kitten comes within r scene pixels of a placed thing or character, by id)
+//          | 'touch' (the kitten touches a thing, a line or a shape: by id, any of an item, or any), id, item, seconds, r,
+//          kitten (only this kitten's: '@start' or a placed character's id; none: any kitten) }
+// cond:  { kind: 'misses' | 'stars' | 'bonuses' (at least n) | 'goal' (this goal is reached) | 'kitten' (this kitten is
+//          the one being moved), n, id }
 //
 // The one rule that keeps flows short: a branch that ends goes back to the nearest "wait" above it, so after
 // "try again" the level waits for the kitten again.
 
 export const SAY = 'say';
 export const NARRATOR = 'narrator';
+/** How near (scene pixels) the kitten has to come for a "near" event, unless the event says. */
+export const NEAR_R = 120;
 
 /** A new flow: only the start box. */
 export function newFlow() {
@@ -41,7 +47,7 @@ export function sayTime(text) {
 }
 
 /**
- * Runs a flow. `facts` gives the level's state for conditions: stars(), bonuses(), bonusTotal, won(id).
+ * Runs a flow. `facts` gives the level's state for conditions: stars(), bonuses(), bonusTotal, won(id), kitten() (the one moved).
  * Feed it events with handle(), time with tick(); take what it wants done from `out` (and empty it).
  */
 export function createRunner(root, facts) {
@@ -62,6 +68,7 @@ export function createRunner(root, facts) {
     if (c.kind === 'stars') return facts.stars() >= (c.n ?? 1);
     if (c.kind === 'bonuses') return facts.bonuses() >= (c.n ?? 1);
     if (c.kind === 'goal') return facts.won(c.id);
+    if (c.kind === 'kitten') return facts.kitten?.() === c.id;
     return false;
   }
 
@@ -107,7 +114,8 @@ export function createRunner(root, facts) {
           waiting = null;
           return;
         case 'done':
-          out.push({ type: 'done' });
+        case 'fail':
+          out.push({ type: n.type });
           over = true;
           waiting = null;
           return;
@@ -119,9 +127,12 @@ export function createRunner(root, facts) {
 
   function matches(e, ev) {
     if (!e) return false;
+    if (e.kitten && ev.who && e.kitten !== ev.who) return false;   // only this kitten's
     if (e.kind === 'goal') return ev.type === 'goal' && (!e.id || e.id === ev.id);
     if (e.kind === 'miss') return ev.type === 'miss';
     if (e.kind === 'break') return ev.type === 'break' && (!e.id || e.id === ev.id) && (!e.item || e.item === ev.item);
+    if (e.kind === 'touch') return ev.type === 'touch' && (!e.id || e.id === ev.id) && (!e.item || e.item === ev.item);
+    if (e.kind === 'near') return ev.type === 'near' && e.id === ev.id && (e.r ?? NEAR_R) === ev.r;
     if (e.kind === 'bonus') return ev.type === 'bonus';
     if (e.kind === 'bonuses') return ev.type === 'bonus' && facts.bonusTotal > 0 && facts.bonuses() >= facts.bonusTotal;
     return false;
@@ -142,7 +153,7 @@ export function createRunner(root, facts) {
     get waiting() { return waiting; },
     get over() { return over; },
     start() { go(root); },
-    /** An event of the level: { type: 'goal' | 'miss' | 'break' | 'bonus' | 'tasksDone', id, item (what broke: its library item) }. */
+    /** An event of the level: { type: 'goal' | 'miss' | 'break' | 'bonus' | 'near' | 'tasksDone', id, item (what broke: its library item), r (near: the zone), who (the kitten) }. */
     handle(ev) {
       if (ev.type === 'tasksDone') { const n = tasksAt; tasksAt = null; if (n) go(n.next); return; }
       if (ev.type === 'miss') misses++;

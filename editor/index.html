@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Angle Kittens">
-<title>Angle Kittens · редактор на нива</title>
+<title>Angle Kittens · level editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="editor.css">
@@ -19,43 +19,75 @@
     <div class="stage" data-stage>
       <canvas data-canvas></canvas>
 
-      <button type="button" class="scene-label" data-scene-label title="Настройки на сцената"><span data-icon="clapperboard"></span><span data-scene-name></span></button>
+      <button type="button" class="scene-label" data-scene-label title="Scene settings"><span data-icon="clapperboard"></span><span data-scene-name></span></button>
+
+      <!-- under the scene: the events, the goals and the tasks; a button each, open a panel as wide as the camera and as tall as the scene -->
+      <div class="docks" data-docks>
+      <section class="dock" data-dock-box="events">
+        <div class="dock-head">
+          <button type="button" class="dock-btn" data-dock="events" title="Events&#10;What the characters say and do, step by step from the start of the level: wait for something, check, show or hide, finish or fail the level."><span data-icon="git-branch"></span>Events</button>
+          <span class="dock-note" data-events-count title="Top to bottom from &quot;Level start&quot; · [+] adds a box · a branch that ends goes back to the nearest &quot;Wait&quot; above it"></span>
+          
+        </div>
+        <div class="dock-body flow" data-events-body></div>
+      </section>
+      <section class="dock" data-dock-box="goals">
+        <div class="dock-head">
+          <button type="button" class="dock-btn" data-dock="goals" title="Goals&#10;The kitten's goals in order and how many stars finish the level."><span data-icon="target"></span>Goals</button>
+          
+        </div>
+        <div class="dock-body props" data-dock-body="goals"></div>
+      </section>
+      <section class="dock" data-dock-box="tasks">
+        <div class="dock-head">
+          <button type="button" class="dock-btn" data-dock="tasks" title="Tasks&#10;The helper asks the player for an angle; a right answer sends the kitten to a task point."><span data-icon="list-checks"></span>Tasks</button>
+          
+        </div>
+        <div class="dock-body props" data-dock-body="tasks"></div>
+      </section>
+      </div>
 
       <div class="topbar">
-        <div class="logo" data-icon="cat" title="Angle Kittens · редактор на нива"></div>
+        <div class="logo" data-icon="cat" title="Angle Kittens · level editor"></div>
         <div class="menu-wrap">
-          <button type="button" class="menu-btn" data-menu-btn aria-haspopup="menu" aria-expanded="false">Файл<span data-icon="chevron-down"></span></button>
+          <button type="button" class="menu-btn" data-menu-btn aria-haspopup="menu" aria-expanded="false">File<span data-icon="chevron-down"></span></button>
           <div class="menu" data-menu role="menu" hidden></div>
         </div>
         <span class="bar-sep"></span>
-        <button type="button" class="tool play" data-act="play" title="Играй с котето (P)"><span data-icon="play"></span></button>
-        <button type="button" class="tool" data-act="restart" title="Нивото отначало (R)"><span data-icon="rotate-ccw"></span></button>
-        <button type="button" class="tool" data-act="sound" title="Звук (M)"><span data-icon="volume-2"></span></button>
-      </div>
-
-      <div class="helpbar">
-        <button type="button" class="tool" data-act="help" title="Помощ: обиколка и ръководство" aria-haspopup="menu" aria-expanded="false"><span data-icon="circle-question-mark"></span></button>
-        <div class="menu help-menu" data-help-menu role="menu" hidden>
-          <button type="button" data-act="tour"><span data-icon="map"></span>Обиколка на редактора</button>
-          <button type="button" data-act="guide"><span data-icon="book-open"></span>Ръководство</button>
+        <button type="button" class="tool" data-act="build" title="Build the game: one HTML file with every level in order, to play anywhere, even offline"><span data-icon="package"></span></button>
+        <button type="button" class="tool play" data-act="play" title="Play with the kitten (P)"><span data-icon="play"></span></button>
+        <button type="button" class="tool" data-act="restart" data-hud-btn="btnRestart" title="Restart the level (R)"><span data-icon="rotate-ccw"></span></button>
+        <button type="button" class="tool" data-act="sound" title="Sound (M)"><span data-icon="volume-2"></span></button>
+        <span class="fps" data-fps title="Frames per second&#10;How many times a second the game is drawn: 60 is smooth. Only in the editor."></span>
+        <span class="bar-sep"></span>
+        <!-- the editing tools, in the same bar; hidden while playing -->
+        <div class="toolbar" role="toolbar" aria-label="Tools">
+          <button type="button" class="tool" data-tool="select" title="Select and move (V)"><span data-icon="mouse-pointer-2"></span></button>
+          <button type="button" class="tool" data-tool="line" title="Ground: a line through points, or drag to draw (L)"><span data-icon="spline"></span></button>
+          <span class="bar-sep"></span>
+          <button type="button" class="zoom" data-act="fit" title="Whole scene"><span data-zoom>100%</span><span data-icon="scan"></span></button>
+          <span class="bar-sep"></span>
+          <button type="button" class="tool" data-act="undo" title="Undo (⌘Z)"><span data-icon="undo-2"></span></button>
+          <button type="button" class="tool" data-act="redo" title="Redo (⇧⌘Z)"><span data-icon="redo-2"></span></button>
+          <span class="bar-sep"></span>
+          <label class="tool toggle" title="Gravity: dropped items fall and settle by themselves"><input type="checkbox" data-opt="gravity" hidden><span data-icon="arrow-down-to-line"></span></label>
+          <label class="tool toggle" title="Show the physics bodies"><input type="checkbox" data-opt="bodies" hidden><span data-icon="shapes"></span></label>
+          <button type="button" class="accent" data-act="save" title="Save the scene (⌘S)">Save</button>
         </div>
       </div>
 
-      <div class="toolbar" role="toolbar" aria-label="Инструменти">
-        <button type="button" class="tool" data-tool="select" title="Избор и местене (V)"><span data-icon="mouse-pointer-2"></span></button>
-        <button type="button" class="tool" data-tool="line" title="Земя: линия през точки, може и с влачене (L)"><span data-icon="spline"></span></button>
-        <span class="bar-sep"></span>
-        <button type="button" class="zoom" data-act="fit" title="Цялата сцена"><span data-zoom>100%</span><span data-icon="scan"></span></button>
-        <span class="bar-sep"></span>
-        <button type="button" class="tool" data-act="undo" title="Отмени (⌘Z)"><span data-icon="undo-2"></span></button>
-        <button type="button" class="tool" data-act="redo" title="Върни (⇧⌘Z)"><span data-icon="redo-2"></span></button>
-        <span class="bar-sep"></span>
-        <label class="tool toggle" title="Гравитация: пуснатите предмети падат и се подреждат сами"><input type="checkbox" data-opt="gravity" hidden><span data-icon="arrow-down-to-line"></span></label>
-        <label class="tool toggle" title="Покажи телата на физиката"><input type="checkbox" data-opt="bodies" hidden><span data-icon="shapes"></span></label>
-        <button type="button" class="accent" data-act="save" title="Запази сцената (⌘S)">Запази</button>
+      <div class="helpbar">
+        <button type="button" class="tool" data-act="help" title="Help: tour and guide" aria-haspopup="menu" aria-expanded="false"><span data-icon="circle-question-mark"></span></button>
+        <div class="menu help-menu" data-help-menu role="menu" hidden>
+          <button type="button" data-act="tour"><span data-icon="map"></span>Editor tour</button>
+          <button type="button" data-act="guide"><span data-icon="book-open"></span>Guide</button>
+        </div>
       </div>
 
       <div class="status" data-status></div>
+
+      <!-- more than one kitten: which one is moved (top right, while playing) -->
+      <div class="players" data-players hidden></div>
 
       <div class="level-stats" data-stats hidden>
         <span class="stats-group" data-stats-main>
@@ -63,26 +95,40 @@
           <span class="stats-text" data-stars></span>
         </span>
         <span class="stats-group bonus" data-stats-bonus hidden>
-          <span class="stats-gem">◆</span>
+          <span class="stats-gem" data-hud-gem>◆</span>
           <span class="stats-text" data-stats-bonus-text></span>
         </span>
       </div>
 
-      <aside class="inspector" data-inspector hidden>
-        <button type="button" class="close" data-act="deselect" title="Затвори (Esc)"><span data-icon="x"></span></button>
-        <div data-panel class="props"></div>
-      </aside>
+      <!-- the top view: a button next to the scene's name; open, a panel like the ones under the scene. Drag the button to move it. -->
+      <section class="depth-dock" data-depth-dock>
+        <div class="dock-head" data-depth-head title="Drag to move · double-click to put it back next to the scene's name">
+          <button type="button" class="dock-btn" data-act="depth" title="Top view (D)&#10;How far everything is, for parallax. Drag a bar up (further) or down (nearer): metres are the distance from the scene, × is how fast it moves. Drag the camera sideways to see the parallax."><span data-icon="layers"></span>Top view</button>
+          <span class="dock-note">Drag a bar up (further) or down (nearer) · the camera sideways</span>
+        </div>
+        <div class="dock-body" data-depth hidden><canvas data-depth-canvas></canvas></div>
+      </section>
 
 
+      <!-- the player's windows: what the child sees, so in Bulgarian; the HUD tab styles them -->
       <div class="done" data-done hidden>
+        <img class="hud-big" data-hud-pic="winPic" alt="" hidden>
         <div class="done-stars" data-done-stars></div>
         <div class="done-bonus" data-done-bonus></div>
-        <h3>Браво! Нивото е готово.</h3>
+        <h3 data-hud-text="winTitle">Браво! Нивото е готово.</h3>
         <div class="row">
-          <button type="button" class="pill-btn" data-act="restart"><span data-icon="rotate-ccw"></span>Отначало</button>
-          <button type="button" class="pill-btn" data-act="keep">Играй още</button>
-          <button type="button" class="accent" data-act="stop">Стоп</button>
-          <button type="button" class="accent" data-act="next" hidden>Следващо ниво<span data-icon="chevron-right"></span></button>
+          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="pill-btn" data-act="keep" data-hud-btn="btnKeep">Играй още</button>
+          <button type="button" class="accent" data-act="stop" data-hud-btn="btnStopDone">Стоп</button>
+          <button type="button" class="accent" data-act="next" data-hud-btn="btnNext" hidden>Следващо ниво<span data-icon="chevron-right"></span></button>
+        </div>
+      </div>
+      <div class="done fail" data-fail hidden>
+        <img class="hud-big" data-hud-pic="failPic" alt="" hidden>
+        <h3 data-hud-text="failTitle">Опитай пак!</h3>
+        <div class="row">
+          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="accent" data-act="stop" data-hud-btn="btnStopDone">Стоп</button>
         </div>
       </div>
 
@@ -90,46 +136,38 @@
       <div class="help" data-help></div>
     </div>
 
-    <section class="events" data-events hidden>
-      <div class="events-grip" data-events-grip title="Дърпай за височината"></div>
-      <div class="events-head">
-        <span data-icon="git-branch"></span>
-        <h3>Събития</h3>
-        <span class="events-count" data-events-count></span>
-        <span class="events-hint">отгоре надолу от „Начало на нивото“ · [+] добавя кутия · клон, който свърши, се връща към най-близкото „Чакай“ над него</span>
-        <button type="button" class="icon-only ghost" data-act="events-close" title="Затвори"><span data-icon="x"></span></button>
-      </div>
-      <div class="events-body flow" data-events-body></div>
-    </section>
-
     <div class="items-view" data-items-view hidden></div>
   </main>
 
+  <div class="right-grip" data-right-grip title="Drag to change the width"></div>
   <aside class="right card" data-items-panel>
     <div class="tabs" role="tablist">
-      <button type="button" class="tab" data-tab="items" role="tab">Предмети</button>
-      <button type="button" class="tab" data-tab="characters" role="tab">Герои</button>
-      <button type="button" class="tab" data-tab="overlays" role="tab">Overlays</button>
-      <button type="button" class="tab" data-tab="goals" role="tab">Цели</button>
-      <button type="button" class="tab" data-tab="tasks" role="tab">Задачи</button>
+      <button type="button" class="tab" data-tab="items" role="tab" title="All items&#10;Drag one onto the scene to use it: it falls, can be pushed, broken or be a goal; a tablecloth the kitten pulls and a pulley lift are here too. Click shows its settings, double click edits it. Drop pictures on this panel to add new items." aria-label="Items"><span data-icon="box"></span></button>
+      <button type="button" class="tab" data-tab="characters" role="tab" title="Characters&#10;Animated characters like the helper cat. Drag one onto the scene; the events make it talk and change states. Double click edits its frames." aria-label="Characters"><span data-icon="cat"></span></button>
+      <button type="button" class="tab" data-tab="overlays" role="tab" title="Overlay elements&#10;Drag one onto the camera. They stay fixed to the game screen above the scene, do not move with it and have no physics. A character can stand on them and is always visible." aria-label="Overlays"><span data-icon="picture-in-picture-2"></span></button>
+      <button type="button" class="tab" data-tab="hud" role="tab" title="HUD&#10;How the game looks around the scene while playing: the stars, the bonus, the paw, the buttons and the success and fail windows. Pick a picture for any part." aria-label="HUD"><span data-icon="gamepad-2"></span></button>
+      <button type="button" class="tab" data-tab="controls" role="tab" title="Controls&#10;How the player moves the kitten: the paw slider, the arrow keys, the laser (tap where to jump). Drag one onto the scene; its icon shows only while editing." aria-label="Controls"><span data-icon="paw-print"></span></button>
+      <button type="button" class="tab" data-tab="order" role="tab" title="Level order&#10;The order the levels are played in: after &quot;Браво!&quot; the &quot;Следващо ниво&quot; button starts the next one. Move this scene in it, or click a level to open it." aria-label="Level order"><span data-icon="list-ordered"></span></button>
     </div>
-    <div class="tab-body props" data-tab-body="scene" hidden></div>
-    <div class="tab-body" data-tab-body="items" hidden>
-      <div class="right-head">
-        <h3>Предмети</h3>
-        <label class="plus" title="Нов предмет (PNG)"><span data-icon="plus"></span><input type="file" accept="image/png,image/jpeg,image/webp" multiple data-add="item" hidden></label>
+    <!-- below the tabs: only this scrolls -->
+    <div class="right-body" data-right-body>
+      <!-- the selected thing's settings: in place of the open tab, so only one panel is open and nothing covers the scene -->
+      <div class="inspector" data-inspector hidden>
+        <button type="button" class="close" data-act="deselect" title="Close (Esc)"><span data-icon="x"></span></button>
+        <div data-panel class="props"></div>
       </div>
-      <div class="palette" data-items></div>
-      <p class="hint">Провлачи предмет в сцената. Клик показва свойствата му, двоен клик го отваря за промяна. Картинки може да се пуснат направо тук.</p>
+      <div class="tab-body props" data-tab-body="scene" hidden></div>
+      <div class="tab-body" data-tab-body="items" hidden>
+        <div class="palette real" data-items></div>
+      </div>
+      <div class="tab-body" data-tab-body="characters" hidden>
+        <div class="palette" data-characters></div>
+      </div>
+      <div class="tab-body props" data-tab-body="overlays" hidden></div>
+      <div class="tab-body props" data-tab-body="hud" hidden></div>
+      <div class="tab-body props" data-tab-body="order" hidden></div>
+      <div class="tab-body props" data-tab-body="controls" hidden></div>
     </div>
-    <div class="tab-body" data-tab-body="characters" hidden>
-      <div class="right-head"><h3>Герои</h3></div>
-      <div class="palette" data-characters></div>
-      <p class="hint">Герой има състояния (анимации от кадри). Провлачи го в сцената; клик показва свойствата му, двоен клик го отваря за промяна.</p>
-    </div>
-    <div class="tab-body props" data-tab-body="overlays" hidden></div>
-    <div class="tab-body props" data-tab-body="goals" hidden></div>
-    <div class="tab-body props" data-tab-body="tasks" hidden></div>
   </aside>
 </div>
 <script type="module" src="editor.js"></script>

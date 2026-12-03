@@ -9,13 +9,13 @@
 //   who:   a character's library id (or 'narrator'); state: 'say' (with text) or one of its states.
 //   place: the id of a place (scene.places: { id, x, y }, where the kitten should stand), or '' to stay.
 
-export const INPUTS = [['angle', 'ъгъл с лапичката']];
+export const INPUTS = [['angle', 'an angle with the paw']];
 export const CONDS = [
-  ['acute', 'остър ъгъл (под 90°)'],
-  ['right', 'прав ъгъл (90°)'],
-  ['obtuse', 'тъп ъгъл (над 90°)'],
-  ['range', 'ъгъл между'],
-  ['exact', 'точно този ъгъл'],
+  ['acute', 'acute angle (under 90°)'],
+  ['right', 'right angle (90°)'],
+  ['obtuse', 'obtuse angle (over 90°)'],
+  ['range', 'angle between'],
+  ['exact', 'exactly this angle'],
 ];
 
 /** Is the angle (degrees, 0 = right, 90 = up, 180 = left) what the condition asks for? */

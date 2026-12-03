@@ -3,9 +3,9 @@
  "name": "Нова сцена",
  "description": "",
  "w": 1806,
- "h": 558,
+ "h": 540,
  "color": "#f7f8fc",
- "background": "cozy-cottage-wall-with-arched-windows",
+ "background": "cozy-cottage-prozortsi",
  "gravity": 14,
  "edges": {
   "left": true,
@@ -21,83 +21,6 @@
   "weight": 1
  },
  "placed": [
-  {
-   "id": "peuehn6",
-   "item": "kuh-kutiya-2",
-   "x": 2563.3,
-   "y": 450.7,
-   "angle": 0.3,
-   "scale": 1.39,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "pn46hma",
-   "item": "kuh-kutiya-2",
-   "x": 2650.1,
-   "y": 463.4,
-   "angle": 0.1,
-   "scale": 1,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "pr5dlig",
-   "item": "kuh-kutiya-2",
-   "x": 2562.1,
-   "y": 359.6,
-   "angle": 0,
-   "scale": 1.39,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "p3uf7qe",
-   "item": "kuh-kutiya-2",
-   "x": 2441.4,
-   "y": 463.3,
-   "angle": 0.4,
-   "scale": 1,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "pm9ugpq",
-   "item": "kuh-burkan",
-   "x": 2456.9,
-   "y": 411,
-   "angle": -0.2,
-   "scale": 1,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "pj1ohnp",
-   "item": "kuh-chasha",
-   "x": 2558.5,
-   "y": 220.5,
-   "angle": -0.4,
-   "scale": 1,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
-  {
-   "id": "po8tqha",
-   "item": "kuh-butilka",
-   "x": 2611,
-   "y": 200.9,
-   "angle": -0.3,
-   "scale": 1.6,
-   "flip": false,
-   "pinned": false,
-   "target": false
-  },
   {
    "id": "pn93srf",
    "item": "kuh-kartina-ribka",
@@ -433,29 +356,6 @@
  ],
  "solids": [
   {
-   "id": "sfz2z2b",
-   "kind": "line",
-   "name": "",
-   "points": [
-    [
-     3174.4,
-     9.4
-    ],
-    [
-     3174,
-     447.8
-    ],
-    [
-     3189.2,
-     495.9
-    ]
-   ],
-   "smooth": false,
-   "friction": 0.8,
-   "bounce": 0,
-   "target": false
-  },
-  {
    "id": "st4u79o",
    "kind": "line",
    "name": "",
@@ -475,44 +375,6 @@
    "target": false
   },
   {
-   "id": "s1zgk2q",
-   "kind": "line",
-   "name": "",
-   "points": [
-    [
-     2517.7,
-     247.1
-    ],
-    [
-     2697.1,
-     246
-    ]
-   ],
-   "smooth": false,
-   "friction": 0.8,
-   "bounce": 0,
-   "target": false
-  },
-  {
-   "id": "s17s8rb",
-   "kind": "line",
-   "name": "",
-   "points": [
-    [
-     2695.3,
-     150.6
-    ],
-    [
-     2879.9,
-     151.1
-    ]
-   ],
-   "smooth": false,
-   "friction": 0.8,
-   "bounce": 0,
-   "target": false
-  },
-  {
    "id": "sriu0j9",
    "kind": "line",
    "name": "",
@@ -524,6 +386,25 @@
     [
      198.8,
      274.7
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  },
+  {
+   "id": "sfyeg5q",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     1587.2,
+     104.2
+    ],
+    [
+     1802.2,
+     105
     ]
    ],
    "smooth": false,
@@ -561,7 +442,7 @@
    "flip": true,
    "character": "pomoshtnik",
    "u": 0.5,
-   "state": "sedi",
+   "state": "sit",
    "charFlip": true,
    "charScale": 1,
    "sx": 0.234,
@@ -670,7 +551,7 @@
    },
    "yes": {
     "who": "pomoshtnik",
-    "state": "raduva",
+    "state": "happy",
     "text": "",
     "seconds": 2,
     "place": "plkupichka"
@@ -719,7 +600,7 @@
    },
    "yes": {
     "who": "pomoshtnik",
-    "state": "raduva",
+    "state": "happy",
     "text": "",
     "seconds": 2,
     "place": "plchasha"
@@ -749,5 +630,30 @@
     "next": null
    }
   }
- }
+ },
+ "layers": [
+  {
+   "background": "gradina-nebe",
+   "dist": -18
+  },
+  {
+   "background": "gradina-hrasti",
+   "dist": -6
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  },
+  {
+   "id": "laser",
+   "kind": "laser",
+   "reach": true,
+   "showPoint": true,
+   "x": 57,
+   "y": 50
+  }
+ ]
 }

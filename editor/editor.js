@@ -4,15 +4,31 @@
 
 import * as pl from './vendor/planck.mjs';
 import { outlineFromAlpha, pointInPolygon, simplifyLine, convexPieces, selfIntersects } from './shapes.js';
-import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, holdOf, nailOf, NAIL_GRIP, SWING } from './play.js';
+import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, clothPoints, CLOTH_THICK, isClothPicture, liftPairs, liftHook, holdOf, nailOf, NAIL_GRIP, SWING } from './play.js';
 import { ICONS } from './vendor/icons.js';
-import { SAY, NARRATOR, newFlow, hasDone, sayTime, createRunner } from './flow.js';
+import { SAY, NARRATOR, NEAR_R, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
 import { INPUTS, CONDS, angleRange, solveJump, createTaskRunner } from './tasks.js';
 import { sfx, startMusic, stopMusic, isMuted, setMuted } from './audio.js';
 
-const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js)
+const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js); its width follows the device below
+/** The devices the camera can be: always 540 high, as wide as the device's screen on its side is in proportion.
+ * radius: the screen's corners, in points of a screen 390 high (like PHONE); notch: a phone's notch on the right. */
+const DEVICES = [
+  { id: 'iphone', name: 'iPhone · 19.5:9', w: 1170, radius: 47.33, notch: true },
+  { id: 'android', name: 'Android phone · 20:9', w: 1200, radius: 30 },
+  { id: 'phone-16-9', name: 'Phone 16:9 · iPhone SE', w: 960, radius: 0 },
+  { id: 'ipad-air', name: 'iPad Air / Pro · 10:7', w: 778, radius: 9 },
+  { id: 'ipad', name: 'iPad · 4:3', w: 720, radius: 0 },
+];
+let device = DEVICES[0];
+try { device = DEVICES.find((d) => d.id === localStorage.getItem('ak-editor-device')) || device; } catch { /* the first */ }
+CAMERA.w = device.w;
 const DATA = '../scenes/';
+/** A game made by Build (one HTML file) carries its levels, library and pictures as data: URLs here. */
+const BUILD = /** @type {null | { files: Record<string, string> }} */ (/** @type {any} */ (window).AK_BUILD || null);
+/** Where a file under scenes/ is: in a built game the copy inside the HTML, else on the server. */
+const dataUrl = (path) => BUILD?.files[path] ?? DATA + path;
 const $ = (s, root = document) => /** @type {HTMLElement} */ (root.querySelector(s));
 const $$ = (s, root = document) => /** @type {HTMLElement[]} */ ([...root.querySelectorAll(s)]);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -47,6 +63,7 @@ let sceneList = [];
 let sel = null;
 let tool = 'select';
 let mode = 'edit';
+let rightClosed = false;              // the right panel closed to its tabs (the open tab clicked again)
 let space = 'scene';                  // the work place: the scene, or the items
 /** @type {null | (() => void)} closes the item being edited, if any */
 let closeEditor = null;
@@ -60,7 +77,7 @@ try { Object.assign(opts, JSON.parse(localStorage.getItem('ak-editor-opts') || '
 function blankScene() {
   return {
     id: null,
-    name: 'Нова сцена',
+    name: 'New scene',
     description: '',
     w: CAMERA.w,
     h: CAMERA.h,
@@ -95,9 +112,9 @@ let readOnly = false;
 let playerOnly = false;   // opened by a ?play link: only the game, no way back to editing
 async function api(method, path, body, type = 'application/json') {
   if (readOnly) {
-    if (method !== 'GET') throw new Error('тук само се разглежда и играе, промените не се записват');
+    if (method !== 'GET') throw new Error('here you can only look and play, changes are not saved');
     const file = path === 'scenes' || path === 'library' || path === 'levels' ? path + '.json' : path.replace(/^scenes\//, '') + '.json';
-    const res = await fetch(DATA + file);
+    const res = await fetch(dataUrl(file));
     if (!res.ok) throw new Error(`${file}: ${res.status}`);
     return res.json();
   }
@@ -114,7 +131,7 @@ let libraryTimer = 0;
 function saveLibrary() {
   clearTimeout(libraryTimer);
   libraryTimer = setTimeout(async () => {
-    try { await api('PUT', 'library', library); flash('Предметите и фоновете са запазени'); } catch (e) { flash('Не се запази: ' + e.message, true); }
+    try { await api('PUT', 'library', library); flash('Items and backgrounds saved'); } catch (e) { flash('Not saved: ' + e.message, true); }
   }, 300);
 }
 
@@ -125,7 +142,7 @@ let levelOrder = [];
 const levels = () => levelOrder.filter((id) => sceneList.some((s) => s.id === id));
 function saveLevels() {
   levelOrder = levels();
-  api('PUT', 'levels', { order: levelOrder }).catch((e) => flash('Редът на нивата не се запази: ' + e.message, true));
+  api('PUT', 'levels', { order: levelOrder }).catch((e) => flash('The level order was not saved: ' + e.message, true));
   renderSceneList();
   renderPanel();
 }
@@ -159,16 +176,17 @@ async function saveScene() {
     if (isNew) addToLevels(scene.id);
     renderSceneList();
     try { localStorage.setItem('ak-editor-scene', scene.id); } catch { /* fine */ }
-    flash('Сцената е запазена');
+    flash('Scene saved');
   } catch (e) {
-    flash('Не се запази: ' + e.message, true);
+    flash('Not saved: ' + e.message, true);
   }
 }
 
 const PICTURES = 'image/png,image/jpeg,image/webp';
 const isPicture = (f) => PICTURES.split(',').includes(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name);
-/** Uploads a picture; a JPG or WebP is turned into a PNG first, the server keeps only PNGs. */
-async function uploadPng(file) {
+/** Uploads a picture; a JPG or WebP is turned into a PNG first, the server keeps only PNGs.
+ * to: 'images' (the gallery), or the folder of an item or a character ('items/<id>', 'characters/<id>'). */
+async function uploadPng(file, to = 'images') {
   let bytes = await file.arrayBuffer();
   const sig = new Uint8Array(bytes, 0, 4);
   if (!(sig[0] === 0x89 && sig[1] === 0x50 && sig[2] === 0x4e && sig[3] === 0x47)) {
@@ -178,15 +196,64 @@ async function uploadPng(file) {
     c.height = bmp.height;
     c.getContext('2d').drawImage(bmp, 0, 0);
     const png = await new Promise((res) => c.toBlob(res, 'image/png'));
-    if (!png) throw new Error('картинката не се отвори');
+    if (!png) throw new Error('the picture did not open');
     bytes = await png.arrayBuffer();
   }
   const name = file.name.replace(/\.(jpe?g|webp)$/i, '.png');
-  const { path } = await api('POST', 'images?name=' + encodeURIComponent(name), bytes, 'image/png');
+  const { path } = await api('POST', `images?name=${encodeURIComponent(name)}&to=${to}`, bytes, 'image/png');
   return path;
 }
 
-// ---------------------------------------------------------------- a level as a folder (.zip): <name>/level.json, library.json (what it uses), images/
+// ---------------------------------------------------------------- the gallery: the pictures backgrounds, levels and overlays are picked from
+// (scenes/images; the items and the characters keep their pictures in their own folders)
+/** Opens the gallery; resolves with the picked picture's path, or null when it is closed. */
+function openGallery(title = 'Gallery') {
+  return new Promise((done) => {
+    let fresh = new Set();               // just added from the computer: shown first, marked
+    const grid = h('div', { class: 'gallery-grid' });
+    const close = (path = null) => { back.remove(); window.removeEventListener('keydown', onKey, true); done(path); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const input = h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true, onchange: async () => {
+      const files = [...(input.files || [])].filter(isPicture);
+      input.value = '';
+      fresh = new Set();
+      for (const f of files) {
+        try { fresh.add(await uploadPng(f)); } catch (e) { flash(`${f.name}: ${e.message}`, true); }
+      }
+      await fill();
+    } });
+    const back = h('div', { class: 'gallery-back', onclick: (e) => { if (e.target === back) close(); } },
+      h('div', { class: 'gallery card', role: 'dialog', 'aria-label': title },
+        h('div', { class: 'gallery-head' },
+          h('h3', {}, title),
+          h('span', { class: 'hint' }, 'Click picks a picture.'),
+          h('span', { style: 'flex:1' }),
+          readOnly ? null : h('label', { class: 'accent gallery-add' }, icon('upload'), 'Add from computer', input),
+          h('button', { type: 'button', class: 'ghost icon-only', title: 'Close (Esc)', onclick: () => close() }, icon('x'))),
+        grid));
+    async function fill() {
+      let list = [];
+      try { list = (await api('GET', 'images')).map((x) => x.path); } catch {
+        // the published copy has no server: what the library already uses
+        list = [...new Set(library.backgrounds.map((x) => x.image))];
+      }
+      list = [...fresh, ...list.filter((x) => !fresh.has(x))];
+      grid.innerHTML = '';
+      for (const path of list) {
+        const name = path.split('/').pop().replace(/\.png$/, '').replace(/-/g, ' ');
+        grid.append(h('button', { type: 'button', class: 'gallery-pic' + (fresh.has(path) ? ' new' : ''), title: name, onclick: () => close(path) },
+          h('span', { class: 'gallery-img' }, h('img', { src: dataUrl(path), alt: '', loading: 'lazy' })), h('span', {}, name)));
+      }
+      if (!list.length) grid.append(h('p', { class: 'hint' }, 'No pictures yet: add some from your computer.'));
+    }
+    document.body.append(back);
+    icons(back);
+    window.addEventListener('keydown', onKey, true);
+    fill();
+  });
+}
+
+// ---------------------------------------------------------------- a level as a folder (.zip): <name>/level.json, library.json (what it uses), its pictures
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 /** A .zip with the files stored as they are (the PNGs are compressed already). files: [path, bytes][] */
@@ -229,7 +296,7 @@ async function unzip(buf) {
   const u8 = new Uint8Array(buf);
   let e = buf.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('това не е .zip');
+  if (e < 0) throw new Error('this is not a .zip');
   const out = new Map();
   let p = v.getUint32(e + 16, true);
   for (let i = v.getUint16(e + 10, true); i > 0; i--) {
@@ -244,7 +311,7 @@ async function unzip(buf) {
     const raw = u8.subarray(start, start + size);
     if (method === 0) out.set(name, raw);
     else if (method === 8) out.set(name, new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
-    else throw new Error('не мога да разкомпресирам ' + name);
+    else throw new Error('cannot unpack ' + name);
   }
   return out;
 }
@@ -253,9 +320,11 @@ const LIBRARY_KINDS = ['items', 'backgrounds', 'characters', 'overlayItems'];
 function usedLibrary(sc) {
   const named = new Set();
   JSON.stringify(sc, (k, v) => { if (typeof v === 'string') named.add(v); return v; });
+  named.add(sc.kitten?.character || 'kitten');            // the character the player moves
   return Object.fromEntries(LIBRARY_KINDS.map((kind) => [kind, (library[kind] || []).filter((x) => named.has(x.id))]));
 }
-const picturesIn = (data) => [...new Set(JSON.stringify(data).match(/images\/[^"]+?\.png/g) || [])];
+const PICTURE_PATH = /(?:images|items\/[a-z0-9-]+|characters\/[a-z0-9-]+|overlays\/[a-z0-9-]+)\/[^"/]+?\.png/g;
+const picturesIn = (data) => [...new Set(JSON.stringify(data).match(PICTURE_PATH) || [])];
 /** Downloads the level as it is now (saved or not) as a folder in a .zip, with the pictures it needs. */
 async function exportLevel() {
   const folder = scene.id || slug(scene.name) || 'level';
@@ -263,7 +332,7 @@ async function exportLevel() {
   const text = (data) => new TextEncoder().encode(JSON.stringify(data, null, 2));
   const files = [[`${folder}/level.json`, text(scene)], [`${folder}/library.json`, text(lib)]];
   for (const path of picturesIn(lib)) {
-    const res = await fetch(DATA + path);
+    const res = await fetch(dataUrl(path));
     if (!res.ok) throw new Error(`${path}: ${res.status}`);
     files.push([`${folder}/${path}`, new Uint8Array(await res.arrayBuffer())]);
   }
@@ -272,15 +341,15 @@ async function exportLevel() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  flash(`Изтеглено: ${folder}.zip (${files.length - 2} картинки)`);
+  flash(`Downloaded: ${folder}.zip (${files.length - 2} pictures)`);
 }
 /** Opens a level from such a .zip as a new scene. What the library has already (the same id) stays as it is; the rest is added with its pictures. */
 async function importLevel(file) {
-  if (readOnly) throw new Error('тук нищо не се записва, отвори го в редактора на компютъра');
-  if (dirty && !confirm('Има незапазени промени в тази сцена. Да ги загубя ли?')) return;
+  if (readOnly) throw new Error('nothing is saved here, open it in the editor on your computer');
+  if (dirty && !confirm('This scene has unsaved changes. Discard them?')) return;
   const files = await unzip(await file.arrayBuffer());
   const levelPath = [...files.keys()].find((n) => /(^|\/)level\.json$/.test(n));
-  if (!levelPath) throw new Error('в папката няма level.json');
+  if (!levelPath) throw new Error('the folder has no level.json');
   const base = levelPath.slice(0, -'level.json'.length);
   const read = (n) => JSON.parse(new TextDecoder().decode(files.get(base + n)));
   const level = read('level.json');
@@ -292,9 +361,10 @@ async function importLevel(file) {
       if ((library[kind] ||= []).some((y) => y.id === x.id)) continue;
       for (const path of picturesIn(x)) {
         const bytes = files.get(base + path);
-        if (bytes && !moved.has(path)) moved.set(path, await uploadPng(new File([bytes], path.split('/').pop(), { type: 'image/png' })));
+        const to = kind === 'items' || kind === 'characters' ? `${kind}/${x.id}` : kind === 'overlayItems' ? `overlays/${x.id}` : 'images';
+        if (bytes && !moved.has(path)) moved.set(path, await uploadPng(new File([bytes], path.split('/').pop(), { type: 'image/png' }), to));
       }
-      library[kind].push(JSON.parse(JSON.stringify(x).replace(/images\/[^"]+?\.png/g, (path) => moved.get(path) || path)));
+      library[kind].push(JSON.parse(JSON.stringify(x).replace(PICTURE_PATH, (path) => moved.get(path) || path)));
       added++;
     }
   }
@@ -306,11 +376,11 @@ async function importLevel(file) {
   addToLevels(id);
   dirty = false;
   await openScene(id);
-  flash(`Отворено: „${level.name}“` + (added ? ` (${added} нови в библиотеката)` : ''));
+  flash(`Opened: "${level.name}"` + (added ? ` (${added} new in the library)` : ''));
 }
 function pickLevel() {
   const input = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true });
-  input.addEventListener('change', () => { const f = input.files?.[0]; input.remove(); if (f) importLevel(f).catch((e) => flash('Не се отвори: ' + e.message, true)); });
+  input.addEventListener('change', () => { const f = input.files?.[0]; input.remove(); if (f) importLevel(f).catch((e) => flash('Did not open: ' + e.message, true)); });
   document.body.append(input);
   input.click();
 }
@@ -325,13 +395,199 @@ function uniqueId(base, taken) {
   return id;
 }
 
+// ---------------------------------------------------------------- the HUD: how the player's stars, buttons and windows look
+// library.hud holds gallery pictures (and a few texts and colours); what is not set looks as before
+const HUD_SLOTS = [
+  ['Stars and bonus', [['starOn', 'Star, won'], ['starOff', 'Star, not yet'], ['bonus', 'Bonus']]],
+  ['Paw (the angle control)', [['paw', 'Paw button']]],
+  ['Buttons while playing', [['btnRestart', 'Restart'], ['btnSoundOn', 'Sound on'], ['btnSoundOff', 'Sound off'], ['btnStop', 'Stop']]],
+  ['Stars bar', [['barImg', 'Background']]],
+  ['Success window', [['winPic', 'Picture'], ['winImg', 'Background']]],
+  ['Fail window', [['failPic', 'Picture'], ['failImg', 'Background']]],
+  ['Window buttons', [['btnAgain', 'Again'], ['btnKeep', 'Keep playing'], ['btnNext', 'Next level'], ['btnStopDone', 'Stop']]],
+];
+const hud = () => (library.hud ||= {});
+/** A HUD picture as an <img>, or null when it is not set. */
+const hudImg = (key, cls = '') => (hud()[key] ? h('img', { src: dataUrl(hud()[key]), alt: '', class: cls }) : null);
+/** Puts the HUD's pictures, texts and colours on the page; called after a change and when the library loads. */
+function applyHud() {
+  const u = hud();
+  const app = $('[data-app]');
+  const url = (key) => (u[key] ? `url("${dataUrl(u[key])}")` : '');
+  for (const [v, key] of [['--hud-bar-img', 'barImg'], ['--hud-win-img', 'winImg'], ['--hud-fail-img', 'failImg']]) app.style.setProperty(v, url(key) || 'none');
+  for (const [v, key] of [['--hud-bar', 'bar'], ['--hud-win', 'win'], ['--hud-fail', 'fail'], ['--hud-text', 'text']]) {
+    if (u[key]) app.style.setProperty(v, u[key]); else app.style.removeProperty(v);
+  }
+  // a button with a picture is only its picture; without, it is what the page had
+  for (const el of $$('[data-hud-btn]')) {
+    const b = /** @type {HTMLElement & { _orig?: string }} */ (el);
+    b._orig ??= b.innerHTML;
+    const pic = u[/** @type {string} */ (b.dataset.hudBtn)];
+    b.classList.toggle('hud-pic', !!pic);
+    b.innerHTML = pic ? `<img src="${dataUrl(pic)}" alt="">` : b._orig;
+  }
+  for (const el of $$('[data-hud-pic]')) {
+    const im = /** @type {HTMLImageElement} */ (el);
+    const pic = u[/** @type {string} */ (im.dataset.hudPic)];
+    im.hidden = !pic;
+    if (pic) im.src = dataUrl(pic);
+  }
+  for (const el of $$('[data-hud-text]')) {
+    const t = /** @type {HTMLElement & { _orig?: string }} */ (el);
+    t._orig ??= t.textContent || '';
+    t.textContent = u[/** @type {string} */ (t.dataset.hudText)] || t._orig;
+  }
+  const gem = $('[data-hud-gem]');
+  gem.innerHTML = '';
+  gem.append(hudImg('bonus') || '◆');
+  setPlayButton(mode === 'play');
+  renderSoundButton();
+}
+/** The HUD tab: a picture from the gallery for each part, the windows' texts and colours, and a preview. */
+let hudPreview = 'win';
+function hudTab(box) {
+  const u = hud();
+  const set = (key, v) => { if (v == null || v === '') delete u[key]; else u[key] = v; saveLibrary(); applyHud(); renderHudPreview(); };
+  const slot = ([key, label]) => h('div', { class: 'hud-slot' },
+    h('span', {}, label),
+    h('span', { class: 'hud-thumb' }, hudImg(key)),
+    h('button', { type: 'button', title: 'Pick a picture from the gallery', onclick: async () => {
+      const path = await openGallery(`HUD: ${label}`);
+      if (path) { set(key, path); renderRight(); }
+    } }, icon('image')),
+    u[key] ? h('button', { type: 'button', class: 'clear', title: 'Back to the default look', onclick: () => { set(key, null); renderRight(); } }, icon('x')) : h('span'));
+  const text = (key, label, def) => field(label, u[key] || def, (v) => set(key, v === def ? null : v), { kind: 'text' });
+  const colour = (key, label, def) => field(label, u[key] || def, (v) => set(key, v), { kind: 'color' });
+  box.append(
+    h('div', { class: 'hud-preview' },
+      ...[['win', 'Preview success'], ['fail', 'Preview fail'], ['', 'No preview']].map(([k, label]) =>
+        h('button', { type: 'button', class: hudPreview === k ? 'on' : '', onclick: () => { hudPreview = k; renderHudPreview(); renderRight(); } }, label))),
+    ...HUD_SLOTS.flatMap(([title, slots]) => [h('h4', {}, title), ...slots.map(slot)]),
+    h('h4', {}, 'Texts and colours'),
+    text('winTitle', 'Success title', 'Браво! Нивото е готово.'),
+    text('failTitle', 'Fail title', 'Опитай пак!'),
+    h('div', { class: 'pair' },
+      colour('bar', 'Stars bar', '#ffffff'),
+      colour('text', 'Text', '#1d1d29')),
+    h('div', { class: 'pair' },
+      colour('win', 'Success window', '#ffffff'),
+      colour('fail', 'Fail window', '#ffffff')),
+    h('button', { type: 'button', class: 'wide', onclick: () => {
+      if (!confirm('Put the whole HUD back to its usual look?')) return;
+      library.hud = {};
+      saveLibrary(); applyHud(); renderHudPreview(); renderRight();
+    } }, icon('rotate-ccw'), 'Usual look'));
+}
+/** While the HUD tab is open (not playing), the stars bar and a window show with made-up numbers. */
+function renderHudPreview() {
+  if (mode === 'play') return;
+  const on = rightTab === 'hud' && space === 'scene';
+  $('[data-stats]').hidden = !on;
+  $('[data-done]').hidden = !on || hudPreview !== 'win';
+  $('[data-fail]').hidden = !on || hudPreview !== 'fail';
+  if (!on) return;
+  const stars = $('[data-stats-stars]');
+  stars.innerHTML = '';
+  [' on', ' on', ''].forEach((st) => stars.append(starEl(st)));
+  $('[data-stars]').textContent = '2 / 3';
+  $('[data-stats-main]').hidden = false;
+  $('[data-stats-bonus]').hidden = false;
+  $('[data-stats-bonus-text]').textContent = '1 / 2';
+  fillDone(2, 3, 1, 2);
+  $('[data-act=next]').hidden = false;
+}
+/** One star of the bar: the HUD's picture (won or not yet) or the drawn ★. */
+function starEl(st) {
+  const pic = hudImg(st.includes('on') ? 'starOn' : 'starOff');
+  return h('span', { class: 'st' + st }, pic || '★');
+}
+/** The success window's stars and bonuses. */
+function fillDone(won, total, bonus, bonuses) {
+  const stars = $('[data-done-stars]');
+  stars.innerHTML = '';
+  if (hud().starOn || hud().starOff) for (let i = 0; i < total; i++) stars.append(hudImg(i < won ? 'starOn' : 'starOff') || (i < won ? '★' : '☆'));
+  else stars.textContent = '★'.repeat(won) + '☆'.repeat(Math.max(0, total - won));
+  const b = $('[data-done-bonus]');
+  b.innerHTML = '';
+  if (bonuses) b.append(hudImg('bonus') || '◆', ` ${bonus} от ${bonuses} бонуса`);
+}
+
+// ---------------------------------------------------------------- Build: the whole game as one HTML file
+// The player (this editor's code, opened only to play), every level in its order, what they use from the library, the HUD
+// and every picture, all inside one file: it opens with a double click and plays offline. The levels as saved, except the
+// open one, which goes as it is now.
+const BUILD_MODULES = ['vendor/planck.mjs', 'shapes.js', 'play.js', 'vendor/icons.js', 'flow.js', 'help.js', 'tasks.js', 'audio.js', 'editor.js'];   // each after what it imports
+const asDataUrl = (blob) => new Promise((done, fail) => { const fr = new FileReader(); fr.onload = () => done(/** @type {string} */ (fr.result)); fr.onerror = fail; fr.readAsDataURL(blob); });
+async function fetchOk(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return res;
+}
+async function buildGame() {
+  const ids = levels();
+  if (!ids.length) throw new Error('there are no levels in the order yet: save a scene first');
+  flash('Building the game…');
+  const scenes = [];
+  for (const id of ids) scenes.push(id === scene.id ? scene : await api('GET', 'scenes/' + id));
+  // what the levels use from the library, and the HUD
+  const lib = { ...Object.fromEntries(LIBRARY_KINDS.map((kind) => [kind, []])), hud: library.hud || {} };
+  for (const sc of scenes) {
+    const used = usedLibrary(sc);
+    for (const kind of LIBRARY_KINDS) for (const x of used[kind]) if (!lib[kind].includes(x)) lib[kind].push(x);
+  }
+  const json = (data) => asDataUrl(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  /** @type {Record<string, string>} */
+  const files = {
+    'library.json': await json(lib),
+    'levels.json': await json({ order: ids }),
+    'scenes.json': await json(scenes.map((sc) => ({ id: sc.id, name: sc.name }))),
+  };
+  for (const sc of scenes) files[sc.id + '.json'] = await json(sc);
+  for (const path of picturesIn({ lib, scenes })) files[path] = await asDataUrl(await (await fetchOk(dataUrl(path))).blob());
+  /** @type {Record<string, string>} */
+  const src = {};
+  for (const m of BUILD_MODULES) src[m] = await (await fetchOk(m)).text();
+  const css = await (await fetchOk('editor.css')).text();
+  const page = await (await fetchOk('index.html')).text();
+  // the modules become blob URLs when the file opens, each with its imports pointing at the ones made before it
+  const loader = `(() => {
+  const SRC = ${JSON.stringify(src)};
+  const ORDER = ${JSON.stringify(BUILD_MODULES)};
+  const make = (asUrl) => {
+    const urls = {};
+    for (const name of ORDER) {
+      const dir = name.slice(0, name.lastIndexOf('/') + 1);
+      const code = SRC[name].replace(/(\\bfrom\\s*)(['"])\\.\\/([^'"]+)\\2/g, (m, a, q, p) => a + q + urls[dir + p] + q);
+      urls[name] = asUrl(code);
+    }
+    return import(urls['editor.js']);
+  };
+  make((code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
+    .catch(() => make((code) => 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code).replace(/'/g, '%27')));
+})();`;
+  // nothing inside may close the <script> it sits in
+  const inScript = (text) => text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
+  const title = scenes[0]?.name ? `${scenes[0].name} · Angle Kittens` : 'Angle Kittens';
+  const html = page
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${title.replace(/</g, '&lt;')}</title>`)
+    .replace('<link rel="stylesheet" href="editor.css">', () => `<style>\n${css}\n</style>`)
+    .replace('<script type="module" src="editor.js"></script>', () => `<script>window.AK_BUILD = ${inScript(JSON.stringify({ files }))};</script>\n<script>\n${inScript(loader)}\n</script>`);
+  const name = slug(scenes[0]?.name || 'angle-kittens') || 'angle-kittens';
+  const a = h('a', { href: URL.createObjectURL(new Blob([html], { type: 'text/html' })), download: `angle-kittens-${name}.html` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  flash(`Built: ${ids.length} ${ids.length === 1 ? 'level' : 'levels'}, ${Object.keys(files).length - 3 - scenes.length} pictures, ${Math.round(html.length / 1024)} KB`);
+}
+
 // ---------------------------------------------------------------- pictures
 const images = new Map();
 function img(path) {
   if (!path) return null;
   if (!images.has(path)) {
     const im = new Image();
-    im.src = DATA + path;
+    im.src = dataUrl(path);
     im.onload = () => { renderLibrary(); };
     images.set(path, im);
   }
@@ -361,9 +617,6 @@ async function alphaOf(path) {
   return out;
 }
 
-const kitten = { atlas: new Image(), frames: /** @type {Record<string, any>} */ ({}) };
-kitten.atlas.src = 'kitten/sprites.png';
-fetch('kitten/sprites.json').then((r) => r.json()).then((f) => { kitten.frames = f; });
 
 // ---------------------------------------------------------------- undo and changes
 function snapshot() { return JSON.stringify(scene); }
@@ -428,6 +681,8 @@ function selected() {
   if (sel.kind === 'actor') return scene.characters.find((a) => a.id === sel.id) || null;
   if (sel.kind === 'character') return library.characters.find((c) => c.id === sel.id) || null;
   if (sel.kind === 'overlay') return overlayOf(sel.id);
+  if (sel.kind === 'overlayItem') return library.overlayItems.find((i) => i.id === sel.id) || null;
+  if (sel.kind === 'control') return controlsOf().find((c) => c.id === sel.id) || null;
   if (sel.kind === 'place') return placeOf(sel.id);
   if (sel.kind === 'scene') return scene;
   return null;
@@ -444,14 +699,19 @@ function flash(text, bad = false) {
   const el = $('[data-status]');
   el.textContent = text;
   el.style.color = bad ? 'var(--danger)' : '';
+  renderSaveButton();
   clearTimeout(statusTimer);
   statusTimer = setTimeout(renderStatus, bad ? 6000 : 1800);
 }
 function renderStatus() {
   const el = $('[data-status]');
   el.style.color = '';
-  el.textContent = dirty ? '● незапазени промени' : readOnly ? 'само за разглеждане и игра' : scene.id ? 'запазено' : '';
-  el.classList.toggle('dirty', dirty);
+  el.textContent = readOnly ? 'view and play only' : '';   // unsaved changes: Save is active
+  renderSaveButton();
+}
+/** Save is active only when there is something to save: a change, or a scene not saved yet. */
+function renderSaveButton() {
+  $('[data-act=save]').disabled = readOnly || !(dirty || !sceneList.some((s) => s.id === scene.id));
 }
 
 // ---------------------------------------------------------------- the File menu
@@ -465,47 +725,149 @@ function openMenu(open) {
 menuBtn.addEventListener('click', (e) => { e.stopPropagation(); openMenu(menu.hidden); });
 document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(/** @type {Node} */ (e.target)) && e.target !== menuBtn && !menuBtn.contains(/** @type {Node} */ (e.target))) openMenu(false); });
 
-function pickFiles(kind) {
-  const input = h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true });
-  input.addEventListener('change', () => { addPictures(input.files || [], kind); input.remove(); });
-  document.body.append(input);
-  input.click();
-}
 
 function renderMenu() {
   const entry = (iconName, text, fn, { key = '', cls = '' } = {}) => h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => { openMenu(false); fn(); } }, icon(iconName), text, key ? h('span', { class: 'key' }, key) : null);
   menu.innerHTML = '';
   menu.append(
-    entry('plus', 'Нова сцена', () => newScene(false)),
-    entry('copy', 'Копие на сцената', () => newScene(true)),
-    entry('save', 'Запази', saveScene, { key: '⌘S' }),
-    entry('arrow-down-to-line', 'Изтегли като папка (.zip)', () => exportLevel().catch((e) => flash('Не се изтегли: ' + e.message, true))),
-    entry('upload', 'Отвори от папка (.zip)…', pickLevel),
-    entry('clapperboard', 'Настройки на сцената', () => showTab('scene')),
-    entry('git-branch', 'Събития…', () => openFlowEditor()),
+    entry('plus', 'New scene', () => newScene(false)),
+    entry('copy', 'Duplicate scene', () => newScene(true)),
+    entry('save', 'Save', saveScene, { key: '⌘S' }),
+    entry('arrow-down-to-line', 'Download as folder (.zip)', () => exportLevel().catch((e) => flash('Not downloaded: ' + e.message, true))),
+    entry('upload', 'Open from folder (.zip)…', pickLevel),
+    entry('scan', 'Check picture resolution', () => openResCheck().catch((e) => flash(e.message, true))),
     h('div', { class: 'menu-sep' }),
-    h('div', { class: 'menu-title' }, 'Отвори'),
+    h('div', { class: 'menu-title' }, 'Open'),
     // the levels in their order, numbered, then the scenes that are not in it
     ...(sceneList.length
       ? [...levels(), ...sceneList.map((s) => s.id).filter((id) => !levels().includes(id))].map((id) => {
         const n = levels().indexOf(id);
         return entry('chevron-right', (n < 0 ? '' : `${n + 1}. `) + sceneList.find((s) => s.id === id)?.name, () => openScene(id), { cls: id === scene.id ? 'on' : '' });
       })
-      : [h('div', { class: 'menu-title' }, '(няма запазени сцени)')]),
+      : [h('div', { class: 'menu-title' }, '(no saved scenes)')]),
     h('div', { class: 'menu-sep' }),
-    entry('box', 'Нов предмет (PNG)…', () => pickFiles('item')),
-    entry('image', 'Нов фон (PNG)…', () => pickFiles('background')),
-    h('div', { class: 'menu-sep' }),
-    entry('trash-2', 'Изтрий сцената…', deleteScene, { cls: 'danger' }),
+    entry('trash-2', 'Delete scene…', deleteScene, { cls: 'danger' }),
   );
 }
 /** Kept for the places that used to refresh the list of scenes: the menu and the label show the scene's name. */
 function renderSceneList() {
   if (!menu.hidden) renderMenu();
-  $('[data-scene-name]').textContent = scene.name + (sceneList.some((x) => x.id === scene.id) ? '' : ' (незапазена)');
+  $('[data-scene-name]').textContent = scene.name + (sceneList.some((x) => x.id === scene.id) ? '' : ' (unsaved)');
 }
 const sceneLabel = $('[data-scene-label]');
 sceneLabel.addEventListener('click', () => showTab('scene'));
+
+// ---------------------------------------------------------------- how sharp the pictures are
+// The camera is 540 high and a tablet's screen about 1620 of its own pixels: a picture needs 3 of its pixels for every
+// pixel it takes in the scene (x3) to be sharp on a tablet; 2 (x2) is enough for a phone.
+/** The grade of a picture picPx wide drawn over scenePx of the scene: 3, 2, 1, or 0 for less than x1. */
+function resGrade(picPx, scenePx) {
+  const r = picPx / Math.max(1e-6, scenePx);
+  return r >= 2.95 ? 3 : r >= 1.95 ? 2 : r >= 0.95 ? 1 : 0;
+}
+const resLabel = (g) => (g ? 'x' + g : 'under x1');
+/** "x2 · 300 px for 150 in the scene; x3 needs 450 px" */
+function resText(picPx, scenePx) {
+  const g = resGrade(picPx, scenePx);
+  return `${resLabel(g)} · ${Math.round(picPx)} px for ${Math.round(scenePx)} in the scene${g < 3 ? `; x3 needs ${Math.ceil(scenePx * 3)} px` : ''}`;
+}
+/** The grade as a small coloured tag, in text: x3, x2, x1, <x1. */
+function resTag(picPx, scenePx) {
+  if (!picPx) return null;
+  const g = resGrade(picPx, scenePx);
+  return h('span', { class: 'res-tag res-' + g, title: resText(picPx, scenePx) }, g ? 'x' + g : '<x1');
+}
+// Every hover tip in the editor: an element's title (made its data-tip, so the browser's own tip never shows) or
+// data-tip, shown under it (above it at the window's bottom) after the pointer rests on it 750 ms. A tip of two or more
+// lines has its first line as a heading, like the tabs'.
+const floatTip = h('div', { class: 'tab-tip float-tip', hidden: true });
+let floatTimer = 0;
+/** @type {Element | null} */
+let tipFor = null;
+function hideTip() {
+  clearTimeout(floatTimer);
+  tipFor = null;
+  floatTip.hidden = true;
+}
+function showTip(el, text) {
+  if (!el.isConnected) return;
+  const [first, ...rest] = text.split('\n');
+  floatTip.replaceChildren(...(rest.length ? [h('b', {}, first), rest.join(' ')] : [first]));
+  if (!floatTip.isConnected) document.body.append(floatTip);
+  floatTip.hidden = false;
+  const r = el.getBoundingClientRect();
+  const tw = floatTip.offsetWidth;
+  const th = floatTip.offsetHeight;
+  floatTip.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, window.innerWidth - tw - 8) + 'px';
+  floatTip.style.top = (r.bottom + 8 + th > window.innerHeight ? r.top - 8 - th : r.bottom + 8) + 'px';
+}
+document.addEventListener('mouseover', (e) => {
+  const el = /** @type {Element} */ (e.target).closest?.('[title], [data-tip]') || null;
+  if (el === tipFor) return;
+  hideTip();
+  if (!el) return;
+  if (el.hasAttribute('title')) { el.setAttribute('data-tip', el.getAttribute('title') || ''); el.removeAttribute('title'); }
+  const text = el.getAttribute('data-tip');
+  if (!text) return;
+  tipFor = el;
+  floatTimer = setTimeout(() => showTip(el, text), 750);
+});
+document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) hideTip(); });   // out of the window
+for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, hideTip, true);
+/** On a picture that is not x3: a red circle with a ✕, and resting on it says what is wrong. Nothing for x3. */
+function resBadge(picPx, scenePx) {
+  if (!picPx) return null;
+  const g = resGrade(picPx, scenePx);
+  if (g >= 3) return null;
+  const what = g === 2 ? 'Sharp on phones, blurry on tablets.' : g === 1 ? 'Blurry on phones and on tablets.' : 'Blurry everywhere: the picture is smaller than it is in the scene.';
+  return h('span', { class: 'res-bad', 'aria-label': 'Resolution too low',
+    'data-tip': `${g ? `Resolution only x${g}` : 'Resolution under x1'}\n${what} The picture is ${Math.round(picPx)} px wide for ${Math.round(scenePx)} in the scene; x3 needs ${Math.ceil(scenePx * 3)} px.` }, icon('x'));
+}
+/** How wide an item is in the scene at most: its size, bigger where this scene scales a copy of it up. */
+const itemScenePx = (it) => it.size * Math.max(1, ...scene.placed.filter((p) => p.item === it.id).map((p) => Math.abs(p.scale || 1)));
+/** The same for an overlay picture, on this scene's camera. */
+const overlayScenePx = (it) => it.size * Math.max(1, ...(scene.overlays || []).filter((e) => e.item === it.id).map((e) => Math.abs(e.scale || 1) * Math.max(Math.abs(e.sx || 1), 1)));
+/** How wide a background is drawn on this scene, as its fit says (drawBackdrop). */
+function backdropScenePx(b) {
+  const s = b.fit === 'natural' ? 1 : b.fit === 'tile' ? scene.h / b.h : Math.max(scene.w / b.w, scene.h / b.h);
+  return b.w * s;
+}
+/** Every picture with its grade, the worst first: items, overlays, characters, and the backgrounds of this scene. */
+async function openResCheck() {
+  const rows = [];
+  const add = (kind, name, path, picPx, scenePx) => rows.push({ kind, name, path, picPx, scenePx, g: resGrade(picPx, scenePx) });
+  for (const it of library.items) if (it.image && it.w) add('Item', it.name, it.image, it.w, itemScenePx(it));
+  for (const it of library.overlayItems) if (it.w) add('Overlay', it.name, it.image, it.w, overlayScenePx(it));
+  for (const id of new Set([scene.background, ...(scene.layers || []).map((l) => l.background)].filter(Boolean))) {
+    const b = library.backgrounds.find((x) => x.id === id);
+    if (b) add('Background (this scene)', b.name, b.image, b.w, backdropScenePx(b));
+  }
+  for (const ch of library.characters) {
+    const first = stateOf(ch, ch.defaultState)?.frames[0];
+    if (!first) continue;
+    try { const im = await loadImage(first); add('Character', ch.name, first, im.naturalWidth, ch.size); } catch { /* no picture */ }
+  }
+  rows.sort((a, b) => a.g - b.g || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  const count = (g) => rows.filter((r) => r.g === g).length;
+  const close = () => { back.remove(); window.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const back = h('div', { class: 'gallery-back', onclick: (e) => { if (e.target === back) close(); } },
+    h('div', { class: 'gallery card res-check', role: 'dialog', 'aria-label': 'Picture resolution' },
+      h('div', { class: 'gallery-head' },
+        h('h3', {}, 'Picture resolution'),
+        h('span', { class: 'hint' }, `x3: ${count(3)} · x2: ${count(2)} · x1: ${count(1)} · under x1: ${count(0)}`),
+        h('span', { style: 'flex:1' }),
+        h('button', { type: 'button', class: 'ghost icon-only', title: 'Close (Esc)', onclick: close }, icon('x'))),
+      h('p', { class: 'hint' }, 'x3 is sharp on tablets, x2 on phones; x1 and under blur. A picture needs 3 of its pixels for every pixel it takes in the scene. Backgrounds are checked for this scene, items and overlays at the biggest scale this scene uses them.'),
+      h('div', { class: 'res-list' }, rows.map((r) => h('div', { class: 'res-row' },
+        h('img', { src: dataUrl(r.path), alt: '' }),
+        h('span', {}, h('b', {}, r.name), h('small', {}, r.kind)),
+        resTag(r.picPx, r.scenePx),
+        h('small', {}, resText(r.picPx, r.scenePx)))))));
+  document.body.append(back);
+  icons(back);
+  window.addEventListener('keydown', onKey, true);
+}
 
 // ---------------------------------------------------------------- the items on the right
 /** While an item is dragged, the pointer carries just the item, as big as it will be in the scene now. */
@@ -520,13 +882,19 @@ function dragLook(e, it, im) {
   e.dataTransfer.setDragImage(c, w / 2, hh / 2);
   setTimeout(() => c.remove(), 0);
 }
+/** The "+ New" tile, first in a list. */
+const newTile = (onclick, ...kids) => h('div', { class: 'pal new-tile', title: 'New', onclick }, icon('plus'), ...(kids.length ? kids : [h('span', {}, 'New')]));
 function renderLibrary() {
   const box = $('[data-items]');
   box.innerHTML = '';
+  box.append(newTile(() => openItemEditor(newItemDraft(), true)));
+  // every item, the ones that do something by themselves (a tablecloth, a lift) too
   for (const it of library.items) {
     // only the picture; the name shows on hover
     const card = h('div', { class: 'pal pic' + (sel?.kind === 'item' && sel.id === it.id ? ' on' : ''), draggable: 'true', title: it.name },
-      h('img', { src: DATA + it.image, alt: it.name }));
+      h('img', { src: dataUrl(it.image), alt: it.name, style: `--w: ${it.size}px` }));   // as big as in the scene at its zoom now (--zoom), smaller only when the panel is narrower
+    const bad = resBadge(it.w, itemScenePx(it));
+    if (bad) card.append(bad);
     card.addEventListener('dragstart', (e) => {
       e.dataTransfer?.setData('text/x-item', it.id);
       dragLook(e, it, /** @type {HTMLImageElement} */ (card.querySelector('img')));
@@ -535,52 +903,65 @@ function renderLibrary() {
     card.addEventListener('dblclick', () => openItemEditor(it));
     box.append(card);
   }
-  box.append(h('div', { class: 'pal add', onclick: () => pickFiles('item') }, icon('upload'), library.items.length ? 'Нов предмет' : 'Първият предмет: избери PNG'));
   const cast = $('[data-characters]');
   cast.innerHTML = '';
+  cast.append(newTile(() => openCharacterEditor(null)));
   for (const ch of library.characters) {
     const first = stateOf(ch, ch.defaultState)?.frames[0];
     const card = h('div', { class: 'pal' + (sel?.kind === 'character' && sel.id === ch.id ? ' on' : ''), draggable: 'true', title: ch.description || ch.name },
-      first ? h('img', { src: DATA + first, alt: '' }) : h('div', { class: 'pal-empty' }, icon('cat')),
+      first ? h('img', { src: dataUrl(first), alt: '' }) : h('div', { class: 'pal-empty' }, icon('cat')),
       h('span', {}, ch.name));
+    const im = first ? img(first) : null;
+    // standard states it needs and has no frames for, else a picture too small
+    const missing = missingStates(ch);
+    const bad = missing.length ? h('span', { class: 'res-bad', 'data-tip': `Missing states\n${missing.map((s) => s.name).join(', ')}: ${ch.controllable ? 'a controllable character needs them to play' : 'every character needs them'}.` }, icon('x'))
+      : im?.naturalWidth ? resBadge(im.naturalWidth, ch.size) : null;
+    if (bad) card.append(bad);
     card.addEventListener('dragstart', (e) => { e.dataTransfer?.setData('text/x-character', ch.id); });
     card.addEventListener('click', () => select({ kind: 'character', id: ch.id }));
     card.addEventListener('dblclick', () => openCharacterEditor(ch));
     cast.append(card);
   }
-  cast.append(h('div', { class: 'pal add', onclick: () => openCharacterEditor(null) }, icon('plus'), 'Нов герой'));
 }
 
-async function addPictures(files, kind, dropAt = null) {
+/** The library's background for a gallery picture: the one that shows it already, or a new one. */
+async function backgroundFor(path) {
+  const had = library.backgrounds.find((x) => x.image === path);
+  if (had) return had;
+  const im = await loadImage(path);
+  const name = path.split('/').pop().replace(/\.png$/, '').replace(/-/g, ' ');
+  const b = { id: uniqueId(slug(name) || 'bg', library.backgrounds.map((x) => x.id)), name, image: path, w: im.naturalWidth, h: im.naturalHeight, fit: 'cover', alignX: 0.5, alignY: 0.5 };
+  library.backgrounds.push(b);
+  saveLibrary();
+  return b;
+}
+
+/** New items from pictures on the computer (dropped, or picked). */
+async function addPictures(files, dropAt = null) {
   const pngs = [...files].filter(isPicture);
-  if (!pngs.length) { flash('Само картинки: PNG, JPG или WebP', true); return; }
+  if (!pngs.length) { flash('Pictures only: PNG, JPG or WebP', true); return; }
   for (const file of pngs) {
     try {
-      const path = await uploadPng(file);
-      const im = await loadImage(path);
+      // each item is a folder of its own: its picture goes there
       const name = file.name.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ');
+      const id = uniqueId(slug(name) || 'item', library.items.map((x) => x.id));
+      const path = await uploadPng(file, 'items/' + id);
+      const im = await loadImage(path);
       const w = im.naturalWidth;
       const h = im.naturalHeight;
-      if (kind === 'background') {
-        const b = { id: uniqueId(slug(name) || 'bg', library.backgrounds.map((x) => x.id)), name, image: path, w, h, fit: 'cover', alignX: 0.5, alignY: 0.5 };
-        library.backgrounds.push(b);
-        change('background', () => { scene.background = b.id; });
-        showTab('scene');
-      } else {
-        const detail = round(Math.max(1.5, Math.hypot(w, h) / 90), 1);
-        const { alpha } = await alphaOf(path);
-        const it = {
-          id: uniqueId(slug(name) || 'item', library.items.map((x) => x.id)),
-          name, description: '', image: path, w, h,
-          size: Math.round(Math.min(w, 220)),
-          body: 'dynamic', friction: 0.6, bounce: 0.1, density: 1,
-          detail, outline: outlineFromAlpha(alpha, w, h, detail),
-        };
-        library.items.push(it);
-        if (dropAt) placeItem(it, dropAt.x, dropAt.y);
-        else select({ kind: 'item', id: it.id });
-        if (pngs.length === 1 && !dropAt) openItemEditor(it);
-      }
+      const detail = round(Math.max(1.5, Math.hypot(w, h) / 90), 1);
+      const { alpha } = await alphaOf(path);
+      const it = {
+        id,
+        name, description: '', image: path, w, h,
+        size: Math.round(Math.min(w, 220)),
+        body: 'dynamic', friction: 0.6, bounce: 0.1, density: 1,
+        detail, outline: outlineFromAlpha(alpha, w, h, detail),
+      };
+      library.items.push(it);
+      if (dropAt) placeItem(it, dropAt.x, dropAt.y);
+      else select({ kind: 'item', id: it.id });
+      if (pngs.length === 1 && !dropAt) openItemEditor(it);
       saveLibrary();
     } catch (e) {
       flash(`${file.name}: ${e.message}`, true);
@@ -589,13 +970,6 @@ async function addPictures(files, kind, dropAt = null) {
   renderLibrary();
 }
 
-for (const input of $$('[data-add]')) {
-  input.addEventListener('change', () => {
-    const el = /** @type {HTMLInputElement} */ (input);
-    addPictures(el.files || [], el.dataset.add);
-    el.value = '';
-  });
-}
 {
   const box = $('[data-items-panel]');
   box.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); box.classList.add('drop'); } });
@@ -604,14 +978,25 @@ for (const input of $$('[data-add]')) {
     box.classList.remove('drop');
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
-    addPictures(e.dataTransfer.files, 'item');
+    addPictures(e.dataTransfer.files);
   });
 }
 
 // ---------------------------------------------------------------- the right panel's tabs: the scene, the items, the goals
 let rightTab = 'items';
 try { rightTab = localStorage.getItem('ak-editor-tab') || 'items'; } catch { /* default */ }
+// under the scene: the events, the goals and the tasks, each a button that opens a panel; which are open is remembered
+let docksOpen = new Set();
+try { docksOpen = new Set(JSON.parse(localStorage.getItem('ak-editor-docks') || '[]')); } catch { /* none */ }
+const dockOpen = (name) => docksOpen.has(name);
+/** Closes the right panel to its tabs (no tab lit), or opens it again on its tab. */
+function closeRight(on) {
+  rightClosed = on;
+  $('[data-items-panel]').classList.toggle('closed', on);
+  for (const b of $$('[data-tab]')) b.classList.toggle('on', !on && b.dataset.tab === rightTab);
+}
 function showTab(name) {
+  if (rightClosed) closeRight(false);
   rightTab = name;
   try { localStorage.setItem('ak-editor-tab', name); } catch { /* fine */ }
   for (const b of $$('[data-tab]')) b.classList.toggle('on', b.dataset.tab === name);
@@ -619,18 +1004,50 @@ function showTab(name) {
   sceneLabel.classList.toggle('on', name === 'scene');
   renderRight();
 }
-for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(/** @type {string} */ (b.dataset.tab)));
-/** The scene and goals tabs are drawn again after every change; the items tab by renderLibrary. */
+// a tab clicked while something's settings are open: back to that tab; the open tab clicked again (its list showing):
+// the panel closes to its tabs, until a tab or something in the scene is picked
+for (const b of $$('[data-tab]')) b.addEventListener('click', () => {
+  const name = /** @type {string} */ (b.dataset.tab);
+  const showing = name === rightTab && !rightClosed && !$('[data-items-panel]').classList.contains('inspecting');
+  if (sel && sel.kind !== 'scene') select(null);
+  if (showing) closeRight(true);
+  else showTab(name);
+});
+/** The scene and overlays tabs, and the goals or tasks under the scene, are drawn again after every change; the items tab by renderLibrary. */
 function renderRight() {
+  renderDock();
   const box = $(`[data-tab-body=${rightTab}]`);
-  if (!box || rightTab === 'items' || rightTab === 'characters') return;
+  renderHudPreview();
+  if (!box || !['scene', 'overlays', 'hud', 'order', 'controls'].includes(rightTab)) return;
   box.innerHTML = '';
   if (rightTab === 'scene') scenePanel(box);
-  else if (rightTab === 'overlays') overlaysTab(box);
-  else if (rightTab === 'tasks') tasksPanel(box);
-  else goalsPanel(box);
+  else if (rightTab === 'hud') hudTab(box);
+  else if (rightTab === 'order') box.append(levelSection());
+  else if (rightTab === 'controls') controlsTab(box);
+  else overlaysTab(box);
   icons(box);
 }
+/** The panels under the scene: the open ones shown, the goals and the tasks drawn (the events by the events code). */
+function renderDock() {
+  for (const el of $$('[data-dock-box]')) el.classList.toggle('open', dockOpen(/** @type {string} */ (el.dataset.dockBox)));
+  for (const name of ['goals', 'tasks']) {
+    const box = $(`[data-dock-body=${name}]`);
+    if (!box || !dockOpen(name)) continue;
+    box.innerHTML = '';
+    if (name === 'goals') goalsPanel(box);
+    else tasksPanel(box);
+    icons(box);
+  }
+}
+/** Opens (or closes) a panel under the scene: 'events', 'goals' or 'tasks'. */
+function openDock(name, open = true) {
+  if (open) docksOpen.add(name);
+  else docksOpen.delete(name);
+  try { localStorage.setItem('ak-editor-docks', JSON.stringify([...docksOpen])); } catch { /* fine */ }
+  renderFlowView?.();
+  renderRight();
+}
+for (const b of $$('[data-dock]')) b.addEventListener('click', () => openDock(/** @type {string} */ (b.dataset.dock), !dockOpen(/** @type {string} */ (b.dataset.dock))));
 
 // ---------------------------------------------------------------- the right side: properties
 function h(tag, attrs = {}, ...kids) {
@@ -643,6 +1060,15 @@ function h(tag, attrs = {}, ...kids) {
   }
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== '') el.append(kid);
   return el;
+}
+/** The field with its label and its box on one line. */
+const inline = (f) => { f.classList.add('inline'); return f; };
+/** A field that shows a value and cannot be changed; tip says why. */
+function lockedField(label, value, tip) {
+  const f = field(label, value, () => {}, { tip });
+  const input = f.querySelector('input');
+  if (input) input.disabled = true;
+  return f;
 }
 /** A labelled field. kind: text, area, number, range, check, select; tip: what it means, shown when the label is pointed at. */
 function field(label, value, onInput, { kind = 'number', min, max, step, options, suffix = '', tip = '' } = {}) {
@@ -678,6 +1104,13 @@ function renderPanel() {
   panel.innerHTML = '';
   const thing = selected();
   inspector.hidden = !sel || !thing || sel.kind === 'scene';
+  if (!inspector.hidden && rightClosed) closeRight(false);   // something picked in the scene opens the panel again
+  // it takes the open tab's place; a library item is only a preview between the tabs and the list, which stays
+  // (and the preview does not scroll away with the list)
+  const preview = !inspector.hidden && (sel?.kind === 'item' || sel?.kind === 'overlayItem');
+  $('[data-items-panel]').classList.toggle('inspecting', !inspector.hidden && !preview);
+  if (preview) $('[data-right-body]').before(inspector);
+  else $('[data-right-body]').prepend(inspector);
   if (!sel || !thing) return;
   if (sel.kind === 'placed') placedPanel(thing);
   else if (sel.kind === 'solid') solidPanel(thing);
@@ -687,6 +1120,8 @@ function renderPanel() {
   else if (sel.kind === 'actor') actorPanel(thing);
   else if (sel.kind === 'character') characterPanel(thing);
   else if (sel.kind === 'overlay') overlayPanel(thing);
+  else if (sel.kind === 'overlayItem') overlayItemPanel(thing);
+  else if (sel.kind === 'control') controlPanel(thing);
   else if (sel.kind === 'place') placePanel(thing);
   icons(panel);
 }
@@ -694,33 +1129,28 @@ function renderPanel() {
 function scenePanel(box) {
   const s = scene;
   box.append(
-    h('h3', {}, 'Сцена'),
-    field('Име', s.name, (v) => change('name', () => { s.name = v; renderSceneList(); }), { kind: 'text' }),
-    field('Описание', s.description, (v) => change('description', () => { s.description = v; }), { kind: 'area' }),
+    h('h3', {}, 'Scene'),
+    // label and box on one line, to save room
+    inline(field('Name', s.name, (v) => change('name', () => { s.name = v; renderSceneList(); }), { kind: 'text' })),
     h('div', { class: 'pair' },
-      field('Ширина', s.w, (v) => change('w', () => { s.w = clamp(Math.round(v), 200, 20000); }), { min: 200, max: 20000, step: 10 }),
-      field('Височина', s.h, (v) => change('h', () => { s.h = clamp(Math.round(v), 200, 20000); }), { min: 200, max: 20000, step: 10 })),
-    h('p', { class: 'hint' }, `Сцената е платното: дърпай краищата и ъглите ѝ, за да я смениш. Камерата е винаги екранът на играта, ${CAMERA.w}×${CAMERA.h}, едно към едно: рамката „Камера“ казва откъде започва нивото, после следва котето.`),
+      inline(field('Width', s.w, (v) => change('w', () => { s.w = clamp(Math.round(v), 200, 20000); }), { min: 200, max: 20000, step: 10 })),
+      inline(lockedField('Height', CAMERA.h, `Always ${CAMERA.h}, the camera's height: every device shows the scene's whole height, a phone or a tablet, and only the width it shows differs. So the camera only moves sideways and a level looks the same everywhere.`))),
+    h('p', { class: 'hint' }, `The scene is the canvas: drag its left and right edges to make it wider or narrower. The camera is always the game screen, ${CAMERA.w}×${CAMERA.h}, one to one: the "Camera" frame says where the level starts, then it follows the kitten.`),
     h('hr'),
+    ...levelsSection(),
     ...backgroundSection(),
-    field('Цвят зад фона', s.color, (v) => change('color', () => { s.color = v; }), { kind: 'text' }),
+    field('Colour behind the background', s.color, (v) => change('color', () => { s.color = v; }), { kind: 'text' }),
     h('hr'),
-    h('h4', {}, 'Физика'),
-    field('Гравитация', s.gravity, (v) => change('gravity', () => { s.gravity = v; }), { tip: 'Колко силно пада всичко в тази сцена. 14 е обичайното; по-малко: всичко пада бавно и котето скача по-високо; повече: всичко пада тежко и бързо.', kind: 'range', min: 2, max: 30, step: 0.5, suffix: ' m/s²' }),
-    h('div', { class: 'field' }, h('span', {}, 'Твърди краища на сцената'),
+    h('h4', {}, 'Physics'),
+    field('Gravity', s.gravity, (v) => change('gravity', () => { s.gravity = v; }), { tip: 'How hard everything falls in this scene. 14 is usual; less: everything falls slowly and the kitten jumps higher; more: everything falls heavy and fast.', kind: 'range', min: 2, max: 30, step: 0.5, suffix: ' m/s²' }),
+    h('div', { class: 'field' }, h('span', {}, 'Solid scene edges'),
       h('div', { class: 'checks two' },
-        field('ляво', s.edges.left, (v) => change('edges', () => { s.edges.left = v; }), { kind: 'check' }),
-        field('дясно', s.edges.right, (v) => change('edges', () => { s.edges.right = v; }), { kind: 'check' }),
-        field('долу', s.edges.bottom, (v) => change('edges', () => { s.edges.bottom = v; }), { kind: 'check' }),
-        field('горе', s.edges.top, (v) => change('edges', () => { s.edges.top = v; }), { kind: 'check' }))),
+        field('left', s.edges.left, (v) => change('edges', () => { s.edges.left = v; }), { kind: 'check' }),
+        field('right', s.edges.right, (v) => change('edges', () => { s.edges.right = v; }), { kind: 'check' }),
+        field('bottom', s.edges.bottom, (v) => change('edges', () => { s.edges.bottom = v; }), { kind: 'check' }),
+        field('top', s.edges.top, (v) => change('edges', () => { s.edges.top = v; }), { kind: 'check' }))),
     h('hr'),
-    h('h4', {}, 'Котето'),
-    field('Сила на скока', s.jumpSpeed ?? 9, (v) => change('jump-speed', () => { s.jumpSpeed = v; }), { tip: 'С каква скорост тръгва котето при скок: по-голяма, скача по-високо и по-далеч. 9 е обичайното.', kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
-    field('Размер на котето', s.kitten.size, (v) => change('kitten-size', () => { s.kitten.size = v; }), { tip: 'Колко голямо е котето в тази сцена: 1 е обичайният размер.', kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
-    h('hr'),
-    levelSection(),
-    h('hr'),
-    h('p', { class: 'hint' }, `${s.placed.length} предмета, ${s.solids.length} твърди линии и форми.`),
+    h('p', { class: 'hint' }, `${s.placed.length} items, ${s.solids.length} solid lines and shapes.`),
   );
 }
 /** Where this level is in the order of the levels, buttons to move it, and the whole order (a click opens a level). */
@@ -732,100 +1162,129 @@ function levelSection() {
   const btn = (name, tip, dir, off) => h('button', { type: 'button', class: 'icon-only', title: tip, disabled: off, onclick: () => moveLevel(dir) }, icon(name));
   return h('div', { class: 'levels' },
     h('div', { class: 'field layer' },
-      h('span', {}, 'Ред на нивата', h('b', {}, i < 0 ? 'не е в реда' : `ниво ${i + 1} от ${n}`)),
-      !saved ? h('p', { class: 'hint' }, 'Запази сцената: тогава влиза в края на реда.')
-        : i < 0 ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => moveLevel(Infinity) }, 'Добави в края'))
+      h('span', {}, 'Level order', h('b', {}, i < 0 ? 'not in the order' : `level ${i + 1} of ${n}`)),
+      !saved ? h('p', { class: 'hint' }, 'Save the scene: then it goes to the end of the order.')
+        : i < 0 ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => moveLevel(Infinity) }, 'Add at the end'))
           : h('div', { class: 'row' },
-            btn('arrow-up-to-line', 'Най-напред', -Infinity, i === 0),
-            btn('arrow-up', 'По-напред', -1, i === 0),
-            btn('arrow-down', 'По-назад', 1, i === n - 1),
-            btn('arrow-down-to-line', 'Най-накрая', Infinity, i === n - 1),
-            h('button', { type: 'button', title: 'Махни я от реда (сцената остава)', onclick: () => moveLevel(null) }, 'Махни'))),
+            btn('arrow-up-to-line', 'First', -Infinity, i === 0),
+            btn('arrow-up', 'Earlier', -1, i === 0),
+            btn('arrow-down', 'Later', 1, i === n - 1),
+            btn('arrow-down-to-line', 'Last', Infinity, i === n - 1),
+            h('button', { type: 'button', title: 'Take it out of the order (the scene stays)', onclick: () => moveLevel(null) }, 'Remove'))),
     n ? h('ol', { class: 'level-list' }, ...list.map((id) => h('li', { class: id === scene.id ? 'on' : '' },
       h('button', { type: 'button', class: 'link', onclick: () => id !== scene.id && openScene(id) }, sceneList.find((x) => x.id === id)?.name)))) : null,
-    h('p', { class: 'hint' }, 'След „Браво!“ бутонът „Следващо ниво“ отваря и пуска следващото по този ред.'));
+    h('p', { class: 'hint' }, 'After "Браво!" the "Следващо ниво" (next level) button opens and starts the next one in this order.'));
 }
 
 function placedPanel(p) {
   const item = itemOf(p);
   panel.append(
-    h('h3', {}, item ? item.name : '(липсващ предмет)'),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => item && openItemEditor(item) }, 'Предметът…')),
+    h('h3', {}, item ? item.name : '(missing item)'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => item && openItemEditor(item) }, 'The item…')),
     h('hr'),
     h('div', { class: 'pair' },
       field('X', round(p.x), (v) => change('x' + p.id, () => { p.x = v; })),
       field('Y', round(p.y), (v) => change('y' + p.id, () => { p.y = v; }))),
-    field('Ъгъл', round(p.angle), (v) => change('a' + p.id, () => { p.angle = v; }), { tip: 'Завъртане на предмета в градуси: 0 е както е нарисуван.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
-    field('Размер', p.scale, (v) => change('s' + p.id, () => { p.scale = v; }), { tip: 'Колко голям е този предмет спрямо ширината му в предмета („Ширина в сцената“): 1 е същият.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
+    field('Angle', round(p.angle), (v) => change('a' + p.id, () => { p.angle = v; }), { tip: 'Rotation of the item in degrees: 0 is as drawn.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
+    field('Size', p.scale, (v) => change('s' + p.id, () => { p.scale = v; }), { tip: 'How big this one is compared to the item\'s width ("Width in the scene"): 1 is the same.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
     h('div', { class: 'checks' },
-      field('взаимодейства', p.interactive !== false, (v) => {
+      field('interactive', p.interactive !== false, (v) => {
         // off: only a decoration, so it cannot be a goal or a bonus either
-        change('int' + p.id, () => { if (v) delete p.interactive; else Object.assign(p, { interactive: false, target: false, bonus: false }); });
+        change('int' + p.id, () => { if (v) { delete p.interactive; delete p.dist; } else Object.assign(p, { interactive: false, target: false, bonus: false }); });
         renderPanel();
       }, { kind: 'check' }),
-      field('огледално', p.flip, (v) => change('f' + p.id, () => { p.flip = v; }), { kind: 'check' }),
+      field('mirrored', p.flip, (v) => change('f' + p.id, () => { p.flip = v; }), { kind: 'check' }),
       ...(p.interactive === false ? [] : [
-        field('закован тук', p.pinned, (v) => change('pin' + p.id, () => { p.pinned = v; }), { kind: 'check' }),
-        field('бонус', !!p.bonus, (v) => { change('bonus' + p.id, () => { p.bonus = v; if (v) p.target = false; }); renderPanel(); }, { kind: 'check' })]),
-      field('скрит в началото', !!p.hidden, (v) => change('hid' + p.id, () => { p.hidden = v; }), { kind: 'check' })),
-    ...(p.interactive === false ? [h('p', { class: 'hint' }, 'Само украса: котето и другите предмети минават през него, не пада и не е цел.')] : p.bonus ? [h('p', { class: 'hint' }, 'Бонус: виси във въздуха, котето минава през него и го взима. Не пада и не бута нищо.')] : [
-    field('Цел за котето', targetKind(p.target) || '', (v) => { change('t' + p.id, () => { p.target = v || false; }); renderPanel(); },
-      { kind: 'select', options: [['', 'не е цел'], ['touch', 'докосване: котето каца на него'], ['break', 'счупване: предметът трябва да се счупи']] }),
+        field('nailed here', p.pinned, (v) => change('pin' + p.id, () => { p.pinned = v; }), { kind: 'check' }),
+        field('bonus', !!p.bonus, (v) => { change('bonus' + p.id, () => { p.bonus = v; if (v) { p.target = false; delete p.cloth; } }); renderPanel(); }, { kind: 'check' }),
+        field('tablecloth (cloth)', !!p.cloth, (v) => {
+          change('cloth' + p.id, () => { if (v) Object.assign(p, { cloth: true, target: false, bonus: false }); else { delete p.cloth; delete p.slide; } });
+          renderPanel();
+        }, { kind: 'check' })]),
+      field('hidden at the start', !!p.hidden, (v) => change('hid' + p.id, () => { p.hidden = v; }), { kind: 'check' })),
+    ...(p.interactive === false ? [
+      h('p', { class: 'hint' }, 'Decoration only: the kitten and other items pass through it, it does not fall and is not a goal.'),
+      field('Distance (m)', p.dist ?? 0, (v) => change('dist' + p.id, () => { if (v === 0) delete p.dist; else p.dist = clamp(v, -200, NEAREST_M); }),
+        { tip: `0: in the scene. Minus: that many metres behind the background (seen through the windows), moves slower in the game. Plus: in front of the kitten, moves faster (at most +${NEAREST_M}). It is in its place when the camera is right over it.`, step: 0.05 }),
+      h('p', { class: 'hint' }, `In the game it moves ×${depthAt(p.dist ?? 0).toFixed(2)} relative to the scene.`),
+    ] : p.bonus ? [h('p', { class: 'hint' }, 'Bonus: hangs in the air, the kitten passes through and collects it. Does not fall or push anything.')] : isClothPicture(p) ? [
+      h('p', { class: 'hint' }, 'Tablecloth: in the game the picture becomes a cloth as long as it, along its top edge. Whatever sticks out past the table drapes over the edge, and the picture bends with the cloth. The kitten hooks its claws into the hanging end and pulls it, dragging whatever stands on top. The picture is an unrolled strip: the tablecloth stretched out sideways.'),
+      field('Slides on the table', p.slide ?? 0.1, (v) => change('cls' + p.id, () => { p.slide = v; }), { tip: 'How easily the tablecloth slides on the table and floor: 0 like ice, 1 hardly moves.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    ] : [
+    field('Goal for the kitten', targetKind(p.target) || '', (v) => { change('t' + p.id, () => { p.target = v || false; }); renderPanel(); },
+      { kind: 'select', options: [['', 'not a goal'], ['touch', 'touch: the kitten lands on it'], ['break', 'break: the item has to break']] }),
     ...(targetKind(p.target) === 'break' && !(item?.breakable && holdOf(p, item) !== 'static')
-      ? [h('p', { class: 'hint warn' }, 'Този предмет не може да се счупи: в предмета включи „Чупи се“, а тук „Как стои“ да не е „неподвижен“.')]
+      ? [h('p', { class: 'hint warn' }, 'This item cannot break: turn on "Breaks" in the item, and make it not "Static" here.')]
       : [])]),
-    ...(p.interactive === false ? [] : [h('p', { class: 'hint' }, {
-      static: p.pinned ? 'Закован тук: не мърда в тази сцена.' : 'Неподвижен предмет.',
-      dynamic: 'Пада и се бута; „закован тук“ го държи на място само в тази сцена.',
-      hang: 'Виси на пирона си (точката се избира в предмета, двоен клик): люлее се, когато го бутнат, силен удар го сваля. „Закован тук“ го държи неподвижен.',
+    ...(p.interactive === false || isClothPicture(p) ? [] : [h('p', { class: 'hint' }, {
+      static: p.pinned ? 'Nailed here: does not move in this scene.' : 'Static item.',
+      dynamic: 'Falls and can be pushed; "nailed here" keeps it in place in this scene only.',
+      hang: 'Hangs on its nail (the point is set in the item, double click): swings when pushed, a hard hit knocks it down. "Nailed here" keeps it still.',
     }[holdOf(p, item)])]),
+    ...(p.pulley ? liftFields(p) : []),
     layerRow('placed', p),
     h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: duplicate }, 'Копие'),
-      h('button', { type: 'button', class: 'danger', onclick: removeSelected }, 'Махни')),
+      h('button', { type: 'button', onclick: duplicate }, 'Duplicate'),
+      h('button', { type: 'button', class: 'danger', onclick: removeSelected }, 'Remove')),
   );
+}
+
+/** A lift basket's settings: where its wheels are (both baskets share them). */
+function liftFields(p) {
+  const other = scene.placed.find((q) => q.id === p.pulley.with && q.pulley?.with === p.id);
+  if (!other) return [h('p', { class: 'hint warn' }, 'The other basket of this lift is missing: in the game it is a plain item.')];
+  return [
+    h('p', { class: 'hint' }, 'Lift: one rope over two wheels, a basket at each end. Whatever goes down on one side lifts the other: the kitten jumps into one basket and lifts whatever is in the other. The baskets only move up and down, under their wheels. Move each basket on its own; the wheels are above them.'),
+    field('Wheels: height (y)', p.pulley.top, (v) => change('lift' + p.id, () => { p.pulley.top = v; other.pulley.top = v; }),
+      { tip: 'How high in the scene the wheels are (y in pixels). The baskets must be below them.', step: 1 }),
+  ];
 }
 
 function solidPanel(s) {
   const closed = s.kind === 'shape';
   panel.append(
-    h('h3', {}, closed ? 'Твърда форма' : 'Земя (линия)'),
-    field('Име', s.name || '', (v) => change('n' + s.id, () => { s.name = v; }), { kind: 'text' }),
+    h('h3', {}, closed ? 'Solid shape' : 'Ground (line)'),
+    field('Name', s.name || '', (v) => change('n' + s.id, () => { s.name = v; }), { kind: 'text' }),
     h('div', { class: 'checks' },
-      field('гладка (вълни)', s.smooth, (v) => change('sm' + s.id, () => { s.smooth = v; }), { kind: 'check' }),
-      field('цел за котето', s.target, (v) => change('t' + s.id, () => { s.target = v; }), { kind: 'check' }),
-      ...(closed ? [] : [field('котето скача през нея отдолу', s.passBelow !== false, (v) => change('pb' + s.id, () => { if (v) delete s.passBelow; else s.passBelow = false; }), { kind: 'check' })])),
-    ...(closed ? [] : [h('p', { class: 'hint' }, 'Включено: котето минава през линията, като скача отдолу, и стъпва отгоре ѝ. Отгоре е твърда земя. Предметите не минават през нея.')]),
-    field('Триене', s.friction, (v) => change('fr' + s.id, () => { s.friction = v; }), { tip: 'Колко хлъзгава е тази земя: 0 е като лед и всичко се плъзга, 1 е грапава и всичко спира.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Отскок', s.bounce, (v) => change('b' + s.id, () => { s.bounce = v; }), { tip: 'Колко отскача падналото върху тази земя: 0 не отскача, 1 подскача почти до същата височина.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    h('p', { class: 'hint' }, `${s.points.length} точки. Влачи точка, за да я местиш; двоен клик върху линията добавя точка; десен клик (или Alt + клик) върху точка я маха. Влачи линията, за да местиш цялата.`),
+      field('smooth (curves)', s.smooth, (v) => change('sm' + s.id, () => { s.smooth = v; }), { kind: 'check' }),
+      field('goal for the kitten', s.target, (v) => change('t' + s.id, () => { s.target = v; }), { kind: 'check' }),
+      ...(closed ? [] : [field('tablecloth (cloth)', !!s.cloth, (v) => { change('cl' + s.id, () => { if (v) s.cloth = true; else delete s.cloth; }); renderPanel(); }, { kind: 'check' })]),
+      ...(closed ? [] : [field('the kitten jumps through it from below', s.passBelow !== false, (v) => change('pb' + s.id, () => { if (v) delete s.passBelow; else s.passBelow = false; }), { kind: 'check' })])),
+    ...(s.cloth && !closed ? [
+      h('p', { class: 'hint' }, 'Tablecloth: in the game it is a cloth of short pieces laid along the line. The kitten hooks its claws into the hanging end and pulls it; whatever stands on it is dragged along and falls off the table. Draw it on the table, with ends that hang down.'),
+      field('Colour', s.color || '#e2574c', (v) => change('clc' + s.id, () => { s.color = v; }), { kind: 'text' }),
+      field('Slides on the table', s.slide ?? 0.1, (v) => change('cls' + s.id, () => { s.slide = v; }), { tip: 'How easily the tablecloth slides on the table and floor: 0 like ice, 1 hardly moves.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    ] : []),
+    ...(closed ? [] : [h('p', { class: 'hint' }, 'On: the kitten passes through the line when jumping from below and lands on top. From above it is solid ground. Items do not pass through it.')]),
+    field('Friction', s.friction, (v) => change('fr' + s.id, () => { s.friction = v; }), { tip: 'How slippery this ground is: 0 is like ice and everything slides, 1 is rough and everything stops.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Bounce', s.bounce, (v) => change('b' + s.id, () => { s.bounce = v; }), { tip: 'How much things bounce when they land on this ground: 0 not at all, 1 almost back to the same height.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    h('p', { class: 'hint' }, `${s.points.length} points. Drag a point to move it; double click on the line adds a point; right click (or Alt + click) on a point removes it. Drag the line to move all of it.`),
     h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: duplicate }, 'Копие'),
-      h('button', { type: 'button', class: 'danger', onclick: removeSelected }, 'Махни')),
+      h('button', { type: 'button', onclick: duplicate }, 'Duplicate'),
+      h('button', { type: 'button', class: 'danger', onclick: removeSelected }, 'Remove')),
   );
 }
 
 function kittenPanel() {
   const k = scene.kitten;
   panel.append(
-    h('h3', {}, 'Котето: начало'),
+    h('h3', {}, 'Kitten: start'),
     h('div', { class: 'pair' },
       field('X', round(k.x), (v) => change('kx', () => { k.x = v; })),
       field('Y', round(k.y), (v) => change('ky', () => { k.y = v; }))),
-    field('Размер', k.size, (v) => change('kitten-size', () => { k.size = v; }), { tip: 'Колко голямо е котето в тази сцена: 1 е обичайният размер.', kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
-    field('Отскок', k.bounce, (v) => change('kitten-bounce', () => { k.bounce = v; }), { tip: 'Колко подскача котето, като кацне: 0 каца меко, 1 подскача като топка.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Тежест', k.weight, (v) => change('kitten-weight', () => { k.weight = v; }), { tip: 'Колко силно котето натиска предметите, върху които каца: 1 е обичайното, повече бута и чупи по-лесно. Скокът не зависи от нея.', kind: 'range', min: 0.2, max: 5, step: 0.1, suffix: '×' }),
-    h('p', { class: 'hint' }, 'Оттук започва котето, когато се играе. Камерата тръгва от него. Отскок: колко отскача при кацане. Тежест: колко силно бута предметите, на които скочи.'),
+    field('Size in this scene', k.size, (v) => change('kitten-size', () => { k.size = v; }), { tip: 'How big the kitten is in this scene: 1 is its character\'s size.', kind: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×' }),
+    h('p', { class: 'hint' }, 'The kitten starts here when playing. The camera starts from it. Its pictures, jump, bounce and weight are its character\'s.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { const ch = playerChar(); if (ch) openCharacterEditor(ch); } }, icon('pencil'), 'The character')),
   );
 }
 
 /** When the level is done: at how many of the scene's stars (one for each target). */
 function goalFields(s) {
   const { total } = starsOf(s);
-  if (!total) return [h('p', { class: 'hint' }, 'Нивото е готово, когато котето вземе звездичките. Сложи „цел за котето“ на предмет, линия или форма, за да има звездички.')];
-  const options = [['all', `всички ${total}`], ...Array.from({ length: total - 1 }, (_, i) => [String(i + 1), `${i + 1} от ${total}`])];
+  if (!total) return [h('p', { class: 'hint' }, 'The level is done when the kitten collects the stars. Set "goal for the kitten" on an item, line or shape to get stars.')];
+  const options = [['all', `all ${total}`], ...Array.from({ length: total - 1 }, (_, i) => [String(i + 1), `${i + 1} of ${total}`])];
   const value = s.starsToWin && s.starsToWin < total ? String(s.starsToWin) : 'all';
-  return [field('Нивото е готово при звездички', value, (v) => change('stars', () => { if (v === 'all') delete s.starsToWin; else s.starsToWin = Number(v); }), { kind: 'select', options })];
+  return [field('Level done at stars', value, (v) => change('stars', () => { if (v === 'all') delete s.starsToWin; else s.starsToWin = Number(v); }), { kind: 'select', options })];
 }
 
 /** How many boxes a flow has (with its start). */
@@ -852,19 +1311,19 @@ function goalsPanel(box) {
   const unset = (g) => { change('goal-off', () => { if (g.placed) g.placed.target = false; else g.solid.target = false; }); renderPanel(); };
   const rows = goals.map((g, i) => {
     const it = g.placed ? itemOf(g.placed) : null;
-    const name = it ? it.name : g.solid.name || (g.solid.kind === 'shape' ? 'форма' : 'земя');
+    const name = it ? it.name : g.solid.name || (g.solid.kind === 'shape' ? 'shape' : 'ground');
     const kind = g.placed
-      ? field('', g.kind, (v) => { change('t' + g.id, () => { g.placed.target = v; }); renderPanel(); }, { kind: 'select', options: [['touch', 'докосване'], ['break', 'счупване']] })
-      : h('span', { class: 'goal-kind' }, 'докосване');
+      ? field('', g.kind, (v) => { change('t' + g.id, () => { g.placed.target = v; }); renderPanel(); }, { kind: 'select', options: [['touch', 'touch'], ['break', 'break']] })
+      : h('span', { class: 'goal-kind' }, 'touch');
     const row = h('div', { class: 'goal-row' + (g.kind === 'break' ? ' break' : '') },
       h('span', { class: 'goal-num' }, inOrder ? String(i + 1) : '★'),
-      it ? h('img', { src: DATA + it.image, alt: '' }) : h('span', { class: 'goal-solid', 'data-icon': g.solid.kind === 'shape' ? 'pentagon' : 'spline' }),
-      h('button', { type: 'button', class: 'goal-name', title: 'Избери в сцената', onclick: () => select(g.placed ? { kind: 'placed', id: g.id } : { kind: 'solid', id: g.id }) }, name),
+      it ? h('img', { src: dataUrl(it.image), alt: '' }) : h('span', { class: 'goal-solid', 'data-icon': g.solid.kind === 'shape' ? 'pentagon' : 'spline' }),
+      h('button', { type: 'button', class: 'goal-name', title: 'Select in the scene', onclick: () => select(g.placed ? { kind: 'placed', id: g.id } : { kind: 'solid', id: g.id }) }, name),
       kind,
       h('span', { class: 'goal-moves' },
-        h('button', { type: 'button', title: 'По-рано', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
-        h('button', { type: 'button', title: 'По-късно', disabled: i === goals.length - 1, onclick: () => move(i, 1) }, '↓'),
-        h('button', { type: 'button', title: 'Да не е цел', onclick: () => unset(g) }, icon('x'))));
+        h('button', { type: 'button', title: 'Earlier', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+        h('button', { type: 'button', title: 'Later', disabled: i === goals.length - 1, onclick: () => move(i, 1) }, '↓'),
+        h('button', { type: 'button', title: 'Not a goal', onclick: () => unset(g) }, icon('x'))));
     row.addEventListener('mouseenter', () => { hoverGoal = g.id; });
     row.addEventListener('mouseleave', () => { if (hoverGoal === g.id) hoverGoal = null; });
     return row;
@@ -872,36 +1331,144 @@ function goalsPanel(box) {
   const boxes = countBoxes(s.flow) - 1;
   box.append(
     h('div', { class: 'flow-card' },
-      h('div', {}, h('b', {}, 'Събития'), h('small', {}, boxes > 0 ? `${boxes} ${boxes === 1 ? 'кутия' : 'кутии'}${hasDone(s.flow) ? ' · нивото свършва от тях' : ''}` : 'какво казват и правят героите')),
-      h('button', { type: 'button', class: 'primary', onclick: () => openFlowEditor() }, icon('git-branch'), 'Събития…')),
-    h('h3', {}, 'Цели на котето'),
-    field('по ред', inOrder, (v) => { change('goals-order', () => { s.goalsInOrder = v; }); renderRight(); }, { kind: 'check' }),
+      h('div', {}, h('b', {}, 'Events'), h('small', {}, boxes > 0 ? `${boxes} ${boxes === 1 ? 'box' : 'boxes'}${hasDone(s.flow) ? ' · they end the level' : ''}` : 'what the characters say and do')),
+      h('button', { type: 'button', class: 'primary', onclick: () => openDock('events') }, icon('git-branch'), 'Events…')),
+    h('h3', {}, 'Kitten goals'),
+    field('in order', inOrder, (v) => { change('goals-order', () => { s.goalsInOrder = v; }); renderRight(); }, { kind: 'check' }),
     ...(inOrder ? [
-      field('да се чупят само по ред', !!s.breakInOrder, (v) => { change('break-order', () => { s.breakInOrder = v; }); renderRight(); }, { kind: 'check' }),
-      field('показвай само текущата цел', !!s.onlyCurrentGoal, (v) => { change('only-current', () => { s.onlyCurrentGoal = v; }); renderRight(); }, { kind: 'check' }),
+      field('break only in order', !!s.breakInOrder, (v) => { change('break-order', () => { s.breakInOrder = v; }); renderRight(); }, { kind: 'check' }),
+      field('show only the current goal', !!s.onlyCurrentGoal, (v) => { change('only-current', () => { s.onlyCurrentGoal = v; }); renderRight(); }, { kind: 'check' }),
     ] : []),
     h('p', { class: 'hint' }, !inOrder
-      ? 'Котето взима целите в какъв да е ред.'
-      : 'Котето взима целите една след друга: звездичка дава само целта, на която е редът; следващите са по-малки и бледи. '
+      ? 'The kitten takes the goals in any order.'
+      : 'The kitten takes the goals one after another: only the goal whose turn it is gives a star; the next ones are smaller and faded. '
         + (s.breakInOrder
-          ? 'Целите за счупване не могат да се счупят, преди да им дойде редът.'
-          : 'Цел за счупване, счупена преди реда си, губи звездичката си.')
-        + (s.onlyCurrentGoal ? ' В игра звездичка има само текущата цел.' : '')),
+          ? 'Goals to break cannot break before their turn.'
+          : 'A goal to break broken before its turn loses its star.')
+        + (s.onlyCurrentGoal ? ' In play only the current goal has a star.' : '')),
     ...(goals.length ? [h('div', { class: 'goal-list' }, rows), ...goalFields(s)] : []),
     h('p', { class: 'hint' }, goals.length
-      ? 'Нова цел: избери предмет, линия или форма в сцената и в свойствата му сложи „Цел за котето“.'
-      : 'Още няма цели. Избери предмет, линия или форма в сцената и в свойствата му сложи „Цел за котето“.'),
+      ? 'New goal: select an item, line or shape in the scene and set "Goal for the kitten" in its settings.'
+      : 'No goals yet. Select an item, line or shape in the scene and set "Goal for the kitten" in its settings.'),
   );
 }
 
 // ---------------------------------------------------------------- game tasks (tasks.js): a helper asks for an angle, a right one sends the kitten to a place
 /** Places and jump paths are shown and edited only while the tasks tab is open. */
-const tasksEditable = () => mode !== 'play' && rightTab === 'tasks';
+// ---------------------------------------------------------------- controls: how the player moves the kitten
+/** The controls a scene can have, one of each kind. */
+const CONTROL_KINDS = [
+  { kind: 'paw', name: 'Paw', icon: 'paw-print', tip: 'Paw\nThe slider at the left of the screen: drag the paw up or down for the angle, let go to jump.' },
+  { kind: 'keys', name: 'Arrow keys', icon: 'arrow-keys', tip: 'Arrow keys\nFor a keyboard: ← and → held walk the kitten that way, Space jumps the way it faces.' },
+  { kind: 'laser', name: 'Laser', icon: 'crosshair', tip: 'Laser\nFor a touch screen: tap where the kitten should land and it jumps there, like to a task point.' },
+];
+const controlKind = (kind) => CONTROL_KINDS.find((c) => c.kind === kind);
+const NEW_CONTROL = { paw: { tasks: true }, keys: { jumpKey: ' ', jumpAngle: 60 }, laser: { reach: true, showPoint: true } };
+/** The scene's controls; a scene from before controls has the paw, answering the tasks. */
+const controlsOf = (s = scene) => s.controls || [{ id: 'paw', kind: 'paw', tasks: true }];
+const controlOf = (kind) => controlsOf().find((c) => c.kind === kind) || null;
+/** The scene's own control by id (the scene gets its own list first, if it had the default). */
+function ownControl(id) {
+  scene.controls ||= controlsOf().map((c) => ({ ...c }));
+  return scene.controls.find((c) => c.id === id) || null;
+}
+/** A control dropped on the scene: added, or the one there moved; its icon sits where it was dropped, only while editing. */
+function placeControl(kind, x, y) {
+  pushUndo();
+  scene.controls ||= controlsOf().map((c) => ({ ...c }));
+  let c = scene.controls.find((x0) => x0.kind === kind);
+  if (!c) { c = { id: kind, kind, ...NEW_CONTROL[kind] }; scene.controls.push(c); }
+  c.x = round(x);
+  c.y = round(y);
+  select({ kind: 'control', id: c.id });
+}
+/** Where a control's icon is in the scene: where it was dropped; the default paw at the camera's left. */
+function controlSpot(c) {
+  const cf = cameraOf();
+  return { x: c.x ?? cf.x + 50, y: c.y ?? cf.y + cf.h / 2 };
+}
+const CONTROL_ICON = 40;               // its icon's size on the screen
+function controlAt(pt) {
+  for (const c of [...controlsOf()].reverse()) {
+    const s = controlSpot(c);
+    if (Math.abs(pt.x - s.x) < CONTROL_ICON / 2 / T.z && Math.abs(pt.y - s.y) < CONTROL_ICON / 2 / T.z) return c;
+  }
+  return null;
+}
+/** An icon as a picture for the canvas, in the accent colour. */
+const iconImages = new Map();
+function iconImage(name) {
+  if (!iconImages.has(name)) {
+    const im = new Image();
+    im.src = 'data:image/svg+xml,' + encodeURIComponent((ICONS[name] || '').replace('stroke="currentColor"', 'stroke="#4b32ff"'));
+    iconImages.set(name, im);
+  }
+  return iconImages.get(name);
+}
+/** The controls' icons in the scene (only while editing: while playing they are not seen). */
+function drawControls() {
+  for (const c of controlsOf()) {
+    const { x, y } = controlSpot(c);
+    const s = CONTROL_ICON / T.z;
+    const on = sel?.kind === 'control' && sel.id === c.id;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.strokeStyle = on ? '#4b32ff' : 'rgba(75,50,255,.35)';
+    ctx.lineWidth = (on ? 2 : 1.2) / T.z;
+    ctx.beginPath();
+    ctx.roundRect(x - s / 2, y - s / 2, s, s, 10 / T.z);
+    ctx.fill();
+    ctx.stroke();
+    const im = iconImage(controlKind(c.kind)?.icon || 'x');
+    if (im.complete) ctx.drawImage(im, x - s * 0.32, y - s * 0.32, s * 0.64, s * 0.64);
+    ctx.restore();
+  }
+}
+/** The Controls tab: the kinds, dragged onto the scene; the ones in this scene are marked and a click picks them. */
+function controlsTab(box) {
+  const here = controlsOf();
+  const answers = here.some((c) => c.tasks);
+  box.append(
+    h('div', { class: 'palette control-palette' }, CONTROL_KINDS.map((k) => {
+      const c = here.find((x) => x.kind === k.kind);
+      return h('div', { class: 'pal control-tile' + (c ? ' used' : '') + (sel?.kind === 'control' && c && sel.id === c.id ? ' on' : ''), draggable: 'true', 'data-tip': k.tip,
+        ondragstart: (e) => e.dataTransfer?.setData('text/x-control', k.kind),
+        onclick: () => { if (c) select({ kind: 'control', id: c.id }); } },
+      icon(k.icon), h('span', {}, k.name), h('small', {}, c ? 'in this scene' + (c.tasks ? ' · tasks' : '') : 'drag onto the scene'));
+    })),
+    scene.tasks?.length && !answers ? h('p', { class: 'warn' }, 'This scene has tasks, but no control answers them: put the paw in it with "Used for tasks" on.') : null,
+  );
+}
+/** A control's settings. */
+function controlPanel(c) {
+  const k = controlKind(c.kind);
+  const set = (key, fn) => change('ctl-' + key + c.id, () => fn(/** @type {any} */ (ownControl(c.id))));
+  const tasks = field('Used for tasks', !!c.tasks, (v) => set('t', (o) => { o.tasks = v; }), { kind: 'check' });
+  panel.append(
+    h('h3', {}, k?.name || 'Control'),
+    h('p', { class: 'hint' }, (k?.tip || '').split('\n').slice(1).join(' ')),
+    ...(c.kind === 'paw' ? [tasks, h('p', { class: 'hint' }, 'Used for tasks: the helper\'s questions are answered with the paw\'s angle. While the tasks run it answers them and does not jump.')] : []),
+    ...(c.kind === 'keys' ? [
+      field('Jump key', c.jumpKey ?? ' ', (v) => set('k', (o) => { o.jumpKey = v; }), { kind: 'select', options: [[' ', 'Space'], ['Enter', 'Enter']] }),
+      field('Jump angle', c.jumpAngle ?? 60, (v) => set('a', (o) => { o.jumpAngle = v; }), { tip: 'How steep the jump is, the way the kitten faces: small is long and low, near 90° high and short.', kind: 'range', min: 15, max: 85, step: 1, suffix: '°' }),
+      h('p', { class: 'hint' }, 'While walking the kitten shows its "runs" animation.'),
+    ] : []),
+    ...(c.kind === 'laser' ? [
+      field('Only as far as its jump reaches', c.reach !== false, (v) => set('r', (o) => { o.reach = v; }), { kind: 'check' }),
+      h('p', { class: 'hint' }, 'On: a tap further than the kitten\'s jump strength can reach does nothing. Off: it jumps anywhere it is tapped.'),
+      field('Shows where it was tapped', c.showPoint !== false, (v) => set('p', (o) => { o.showPoint = v; }), { kind: 'check' }),
+    ] : []),
+    h('p', { class: 'hint' }, 'Its icon is only seen here while editing; while playing it is not there.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => removeSelected() }, icon('trash-2'), 'Remove')),
+  );
+}
+
+const tasksEditable = () => mode !== 'play' && dockOpen('tasks');
 /** The step whose jump is drawn bold: the card last touched in the tab. */
 let taskFocus = 0;
 const placeOf = (id) => (scene.places || []).find((p) => p.id === id) || null;
-const placeName = (spot) => `Място ${(scene.places || []).indexOf(spot) + 1}`;
-const kittenR = () => 28 * (scene.kitten.size || 1);
+const placeName = (spot) => `Task point ${(scene.places || []).indexOf(spot) + 1}`;
+const kittenR = () => 28 * playerSize();
 /** Does the events have a "tasks" box? Without one the tasks start with the level. */
 function hasTasksBox(n) {
   if (!n) return false;
@@ -937,10 +1504,15 @@ function sampleAngle(cond) {
 }
 /** Where the kitten stands (its centre) before step i: the last place an earlier step sent it to, else its start. */
 function taskStart(i) {
+  // the last place this task's kitten was sent to, else where that kitten starts
+  const who = scene.tasks?.[i]?.kitten || '@start';
   for (let j = i - 1; j >= 0; j--) {
+    if ((scene.tasks?.[j]?.kitten || '@start') !== who) continue;
     const spot = placeOf(scene.tasks?.[j]?.yes?.place);
     if (spot) return { x: spot.x, y: spot.y - kittenR() };
   }
+  const a = who !== '@start' ? scene.characters.find((x) => x.id === who) : null;
+  if (a) { const ch = charOf(a); const r = 28 * (((ch?.size || KITTEN_W) / KITTEN_W) * (a.scale || 1)); return { x: a.x, y: a.y - r - 1 }; }
   return { x: scene.kitten.x, y: scene.kitten.y };
 }
 /** The jump of step i at this angle (the one the game would take): { from, to, angle, speed, own } or null. */
@@ -954,6 +1526,13 @@ function taskJump(i, angle) {
   return j && { ...j, from, to };
 }
 
+/** A small select for the tasks' cards. */
+function sel2task(value, options, onSet) {
+  const s = h('select', {}, ...options.map(([v, text]) => h('option', { value: v }, text)));
+  s.value = value;
+  s.addEventListener('change', () => onSet(s.value));
+  return s;
+}
 function newTask() {
   const who = defaultSpeaker();
   return { id: uid('t'), input: 'angle', ask: { who, text: '' }, cond: { kind: 'acute' }, yes: { who, state: SAY, text: 'Браво!', place: '' }, no: { who, state: SAY, text: 'Опитай пак.' } };
@@ -975,77 +1554,81 @@ function tasksPanel(box) {
   const doer = (r, key, ask = false) => {
     const a = r.who === NARRATOR ? null : speakerById(r.who);
     const ch = a && charOf(a);
-    const states = [[SAY, 'казва'], ...(ch ? ch.states.map((st) => [st.id, st.name]) : [])];
+    const states = [[SAY, 'says'], ...(ch ? ch.states.map((st) => [st.id, st.name]) : [])];
     const whoSel = field('', r.who, (v) => edit(key + 'who', () => { r.who = v; if (v === NARRATOR) r.state = SAY; }, true), { kind: 'select', options: names.who });
     const row = [whoSel];
     if (!ask) row.push(field('', r.state || SAY, (v) => edit(key + 'st', () => { r.state = v; }, true), { kind: 'select', options: states }));
     const out = [h('div', { class: 'pair' }, ...row)];
     if (ask || (r.state || SAY) === SAY) {
-      const t = h('textarea', { rows: 2, placeholder: ask ? 'какво иска, напр. „Направи остър ъгъл“' : 'какво казва' }, r.text || '');
+      const t = h('textarea', { rows: 2, placeholder: ask ? 'what it asks, e.g. „Направи остър ъгъл“' : 'what it says' }, r.text || '');
       t.addEventListener('input', () => edit(key + 'text', () => { r.text = t.value; }));
       out.push(t);
     } else {
-      out.push(field('за секунди (0 = остава така)', r.seconds || 0, (v) => edit(key + 'sec', () => { r.seconds = Math.max(0, v); }), { min: 0, step: 0.5 }));
+      out.push(field('for seconds (0 = stays)', r.seconds || 0, (v) => edit(key + 'sec', () => { r.seconds = Math.max(0, v); }), { min: 0, step: 0.5 }));
     }
     return out;
   };
   const condFields = (t) => {
     const c = t.cond || (t.cond = { kind: 'acute' });
-    const out = [field('Условие', c.kind, (v) => edit('cond', () => {
+    const out = [field('Condition', c.kind, (v) => edit('cond', () => {
       t.cond = v === 'range' ? { kind: v, min: 30, max: 60 } : v === 'exact' ? { kind: v, value: 45, tol: 3 } : v === 'right' ? { kind: v, tol: 1 } : { kind: v };
     }, true), { kind: 'select', options: CONDS })];
     if (c.kind === 'range') out.push(h('div', { class: 'pair' },
-      field('от', c.min ?? 0, (v) => edit('cmin', () => { c.min = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' }),
-      field('до', c.max ?? 180, (v) => edit('cmax', () => { c.max = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' })));
+      field('from', c.min ?? 0, (v) => edit('cmin', () => { c.min = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' }),
+      field('to', c.max ?? 180, (v) => edit('cmax', () => { c.max = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1, suffix: '°' })));
     if (c.kind === 'exact') out.push(h('div', { class: 'pair' },
-      field('ъгъл', c.value ?? 45, (v) => edit('cval', () => { c.value = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1 }),
-      field('± допуск', c.tol ?? 3, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 45); }), { min: 0, max: 45, step: 1 })));
-    if (c.kind === 'right') out.push(field('± допуск', c.tol ?? 1, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 20); }), { min: 0, max: 20, step: 1 }));
+      field('angle', c.value ?? 45, (v) => edit('cval', () => { c.value = clamp(v, 0, 180); }), { min: 0, max: 180, step: 1 }),
+      field('± tolerance', c.tol ?? 3, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 45); }), { min: 0, max: 45, step: 1 })));
+    if (c.kind === 'right') out.push(field('± tolerance', c.tol ?? 1, (v) => edit('ctol', () => { c.tol = clamp(v, 0, 20); }), { min: 0, max: 20, step: 1 }));
     return out;
   };
-  const placeOptions = [['', 'остава на място'], ...places.map((spot) => [spot.id, placeName(spot)]), ['+', '+ ново място…']];
+  const placeOptions = [['', 'stays in place'], ...places.map((spot) => [spot.id, placeName(spot)]), ['+', '+ new task point…']];
   const cards = tasks.map((t, i) => {
     const j = taskJump(i, sampleAngle(t.cond));
-    const where = !t.yes?.place ? '' : !placeOf(t.yes.place) ? 'мястото го няма' : j ? `скача под ${Math.round(j.angle)}°${j.own ? '' : ' (най-близкият ъгъл, който стига дотам)'}` : 'не може да стигне дотам';
+    const where = !t.yes?.place ? '' : !placeOf(t.yes.place) ? 'the task point is missing' : j ? `jumps at ${Math.round(j.angle)}°${j.own ? '' : ' (the nearest angle that reaches it)'}` : 'cannot reach it';
     const card = h('div', { class: 'task-card' + (i === taskFocus ? ' on' : '') },
       h('div', { class: 'task-head' },
         h('span', { class: 'goal-num' }, String(i + 1)),
-        h('b', {}, 'Задача'),
+        h('b', {}, 'Task'),
         h('span', { class: 'goal-moves' },
-          h('button', { type: 'button', title: 'По-рано', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
-          h('button', { type: 'button', title: 'По-късно', disabled: i === tasks.length - 1, onclick: () => move(i, 1) }, '↓'),
-          h('button', { type: 'button', title: 'Махни задачата', onclick: () => { edit('del', () => { tasks.splice(i, 1); }, true); taskFocus = Math.max(0, Math.min(taskFocus, tasks.length - 1)); } }, icon('x')))),
-      h('div', { class: 'task-sec' }, h('small', {}, 'Иска от играча'), ...doer(t.ask || (t.ask = { who: defaultSpeaker(), text: '' }), 'ask', true)),
+          h('button', { type: 'button', title: 'Earlier', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+          h('button', { type: 'button', title: 'Later', disabled: i === tasks.length - 1, onclick: () => move(i, 1) }, '↓'),
+          h('button', { type: 'button', title: 'Remove the task', onclick: () => { edit('del', () => { tasks.splice(i, 1); }, true); taskFocus = Math.max(0, Math.min(taskFocus, tasks.length - 1)); } }, icon('x')))),
+      playingActors().length || t.kitten
+        ? h('div', { class: 'task-sec' }, h('small', {}, 'For'), sel2task(t.kitten || '', [['', 'the kitten being moved'], ...kittenOptions()], (v) => edit('kit', () => { if (v) t.kitten = v; else delete t.kitten; }, true)))
+        : null,
+      h('div', { class: 'task-sec' }, h('small', {}, 'Asks the player'), ...doer(t.ask || (t.ask = { who: defaultSpeaker(), text: '' }), 'ask', true)),
       h('div', { class: 'task-sec' },
-        field('Играчът дава', t.input || 'angle', (v) => edit('input', () => { t.input = v; }), { kind: 'select', options: INPUTS }),
+        field('The player gives', t.input || 'angle', (v) => edit('input', () => { t.input = v; }), { kind: 'select', options: INPUTS }),
         ...condFields(t)),
-      h('div', { class: 'task-sec yes' }, h('small', {}, 'Ако да'), ...doer(t.yes || (t.yes = { who: defaultSpeaker(), state: SAY, text: '' }), 'yes'),
-        field('Котето скача до', t.yes.place || '', (v) => {
+      h('div', { class: 'task-sec yes' }, h('small', {}, 'If yes'), ...doer(t.yes || (t.yes = { who: defaultSpeaker(), state: SAY, text: '' }), 'yes'),
+        field('The kitten jumps to', t.yes.place || '', (v) => {
           if (v === '+') { const spot = addPlace(); t.yes.place = spot.id; renderRight(); return; }
           edit('place', () => { t.yes.place = v; }, true);
         }, { kind: 'select', options: placeOptions }),
         where ? h('p', { class: 'hint' }, where) : null),
-      h('div', { class: 'task-sec no' }, h('small', {}, 'Ако не'), ...doer(t.no || (t.no = { who: defaultSpeaker(), state: SAY, text: '' }), 'no')));
+      h('div', { class: 'task-sec no' }, h('small', {}, 'If no'), ...doer(t.no || (t.no = { who: defaultSpeaker(), state: SAY, text: '' }), 'no')));
     // the card being filled in is the one whose jump is drawn bold
     card.addEventListener('pointerdown', () => { if (taskFocus !== i) { taskFocus = i; for (const el of box.querySelectorAll('.task-card')) el.classList.toggle('on', el === card); } }, true);
     card.addEventListener('focusin', () => { taskFocus = i; for (const el of box.querySelectorAll('.task-card')) el.classList.toggle('on', el === card); });
     return card;
   });
-  const starts = hasTasksBox(s.flow) ? 'Задачите тръгват, когато събитията стигнат кутията „Задачите“, и след последната събитията продължават.' : 'Задачите тръгват с нивото (в събитията няма кутия „Задачите“).';
+  const starts = hasTasksBox(s.flow) ? 'The tasks start when the events reach the "Tasks" box, and after the last one the events go on.' : 'The tasks start with the level (the events have no "Tasks" box).';
   box.append(
-    h('h3', {}, 'Задачи'),
-    h('p', { class: 'hint' }, 'Помощникът иска нещо от играча (ъгъл с лапичката). Ако е вярно, той казва нещо и котето скача до избраното място; ако не, казва друго и чака нов опит. След последната задача играчът управлява котето сам. ' + starts),
-    h('h3', {}, 'Места'),
+    h('h3', {}, 'Tasks'),
+    (s.tasks || []).length && !controlsOf().some((c) => c.tasks) ? h('p', { class: 'warn' }, 'No control answers the tasks: put the paw in the scene (Controls tab) with "Used for tasks" on.') : null,
+    h('p', { class: 'hint' }, 'The helper asks the player for something (an angle with the paw). If it is right, it says something and the kitten jumps to the chosen task point; if not, it says something else and waits for another try. After the last task the player controls the kitten alone. ' + starts),
+    h('h3', {}, 'Task points'),
     places.length
       ? h('div', { class: 'place-list' }, places.map((spot) => h('div', { class: 'place-row' + (sel?.kind === 'place' && sel.id === spot.id ? ' on' : '') },
-        h('button', { type: 'button', class: 'goal-name', title: 'Избери в сцената', onclick: () => select({ kind: 'place', id: spot.id }) }, placeName(spot)),
+        h('button', { type: 'button', class: 'goal-name', title: 'Select in the scene', onclick: () => select({ kind: 'place', id: spot.id }) }, placeName(spot)),
         h('small', {}, `${spot.x}, ${spot.y}`),
-        h('button', { type: 'button', title: 'Махни мястото', onclick: () => { removePlace(spot.id); if (sel?.kind === 'place' && sel.id === spot.id) select(null); else renderRight(); } }, icon('x')))))
-      : h('p', { class: 'hint' }, 'Място е точка, където котето застава след верен отговор. Влачи го в сцената.'),
-    h('button', { type: 'button', class: 'wide', onclick: () => { const spot = addPlace(); select({ kind: 'place', id: spot.id }); } }, icon('map'), 'Място'),
-    h('h3', {}, 'Стъпки'),
+        h('button', { type: 'button', title: 'Remove the task point', onclick: () => { removePlace(spot.id); if (sel?.kind === 'place' && sel.id === spot.id) select(null); else renderRight(); } }, icon('x')))))
+      : h('p', { class: 'hint' }, 'A task point is where the kitten stands after a right answer. Drag it in the scene.'),
+    h('button', { type: 'button', class: 'wide', onclick: () => { const spot = addPlace(); select({ kind: 'place', id: spot.id }); } }, icon('map'), 'Task point'),
+    h('h3', {}, 'Steps'),
     ...cards,
-    h('button', { type: 'button', class: 'wide primary', onclick: () => { edit('add', () => { (s.tasks ||= []).push(newTask()); }); taskFocus = (s.tasks || []).length - 1; renderRight(); } }, icon('plus'), 'Задача'),
+    h('button', { type: 'button', class: 'wide primary', onclick: () => { edit('add', () => { (s.tasks ||= []).push(newTask()); }); taskFocus = (s.tasks || []).length - 1; renderRight(); } }, icon('plus'), 'Task'),
   );
 }
 /** A place in the inspector: where it is. */
@@ -1055,7 +1638,7 @@ function placePanel(spot) {
     h('div', { class: 'pair' },
       field('X', spot.x, (v) => change('plx', () => { spot.x = Math.round(v); })),
       field('Y', spot.y, (v) => change('ply', () => { spot.y = Math.round(v); }))),
-    h('p', { class: 'hint' }, 'Тук застава котето (точката е под краката му), когато задача го прати. Влачи го в сцената.'),
+    h('p', { class: 'hint' }, 'The kitten stands here (the point is under its feet) when a task sends it. Drag it in the scene.'),
   );
 }
 
@@ -1143,6 +1726,98 @@ function placeHit(pt, tol) {
 
 // ---------------------------------------------------------------- characters: a library of animated characters with states
 /** The state with this id, else the character's default state, else its first. */
+/**
+ * The states every character has: the ones the game knows. The kitten's drawing is picked from them by what its body
+ * does; the events set them by id. need: 'all' every character needs it, 'player' a controllable one does, '' optional.
+ * A frame lines up the same way for everyone: on the ground its feet at the picture's bottom middle; in the air (jump 1–6,
+ * tumble) the body in the picture's middle.
+ */
+const STANDARD_STATES = [
+  { id: 'idle', name: 'stands', frames: 8, need: 'all', when: 'Stands, blinks, looks around. The default state.' },
+  { id: 'run', name: 'runs', frames: 8, need: 'player', when: 'Runs to a jump.' },
+  { id: 'jump', name: 'jumps', frames: 8, need: 'player', when: '0 crouches, 1–3 going up, 4 the top, 5–6 coming down, 7 lands. 1–6 are in the air: the body in the middle of the picture.' },
+  { id: 'tumble', name: 'tumbles', frames: 4, need: 'player', when: 'Falls a long way, turning over. In the air: the body in the middle of the picture.' },
+  { id: 'crash', name: 'crashes', frames: 4, need: 'player', when: 'Lands hard.' },
+  { id: 'dizzy', name: 'dizzy', frames: 8, need: 'player', when: 'Stunned after a crash.' },
+  { id: 'happy', name: 'happy', frames: 3, need: 'all', when: 'A star, a right answer.' },
+  { id: 'sad', name: 'sad', frames: 1, need: 'all', when: 'A miss, a wrong answer.' },
+  { id: 'proud', name: 'proud', frames: 1, need: '', when: 'The level is done.' },
+  { id: 'surprised', name: 'surprised', frames: 1, need: '', when: 'Bounced off something, woken up.' },
+  { id: 'sleep', name: 'sleeps', frames: 1, need: '', when: 'Nothing happened for a long time.' },
+  { id: 'sit', name: 'sits', frames: 1, need: '', when: 'Sits: the helper\'s usual state.' },
+  { id: 'wink', name: 'winks', frames: 1, need: '', when: 'Winks, when the events say so.' },
+];
+const needsState = (ch, s) => s.need === 'all' || (s.need === 'player' && !!ch.controllable);
+/** The standard states a character needs and has no frames for. */
+const missingStates = (ch) => STANDARD_STATES.filter((s) => needsState(ch, s) && !ch.states.find((st) => st.id === s.id)?.frames.length);
+/** The kitten's width at size 1: a character's body (KITTEN_R at size 1) is in proportion to its width. */
+const KITTEN_W = 80.9;
+/** The character the player moves: the scene's, else "kitten", else the first controllable one. */
+function playerChar() {
+  return library.characters.find((c) => c.id === (scene.kitten.character || 'kitten')) || library.characters.find((c) => c.controllable) || null;
+}
+/** The player's size against the kitten's: its character's width, then this scene's size. */
+const playerSize = () => ((playerChar()?.size || KITTEN_W) / KITTEN_W) * (scene.kitten.size || 1);
+/** Placed characters that are controllable: they play too, as more kittens. */
+const playingActors = () => scene.characters.filter((a) => charOf(a)?.controllable);
+/** The scene's kittens for the events and the tasks: [key, name]; the start one is '@start', the others their placed id. */
+function kittenOptions() {
+  const pc = playerChar();
+  return [['@start', `${pc?.name || 'Kitten'} (start)`], ...playingActors().map((a, i) => [a.id, `${charOf(a)?.name || 'Kitten'} ${i + 2}`])];
+}
+/** Moves the kitten with this key (a task for it, or an event). */
+function pickKittenByKey(key) {
+  const i = sim?.kittens?.findIndex((k) => k.key === key) ?? -1;
+  if (i >= 0 && i !== activeKitten) pickKitten(i);
+}
+/** Index of the kitten being moved while playing (sim.kittens). */
+let activeKitten = 0;
+/** Moves another kitten: the paw jumps it and the camera follows it. */
+function pickKitten(i) {
+  if (!sim?.kittens?.[i]) return;
+  activeKitten = i;
+  sim.kitten = sim.kittens[i];
+  // the others stand like things until they are picked
+  sim.kittens.forEach((k, j) => k.setPassive(j !== i, k.ch?.friction ?? 0.9));
+  cam.free = false;
+  cam.follow = true;
+  renderPlayers();
+}
+/** While playing with more than one kitten: a small button for each at the top right; the lit one is moved. */
+function renderPlayers() {
+  const box = $('[data-players]');
+  const list = sim?.kittens?.length > 1 ? sim.kittens : [];   // shown only while playing (CSS)
+  box.hidden = !list.length;
+  box.replaceChildren(...list.map((k, i) => {
+    const first = stateOf(k.ch, 'idle')?.frames[0];
+    return h('button', { type: 'button', class: i === activeKitten ? 'on' : '', title: k.ch?.name || 'Kitten', onclick: () => pickKitten(i) },
+      first ? h('img', { src: dataUrl(first), alt: '' }) : icon('cat'));
+  }));
+}
+/** The play code's drawing names ('idle3', 'big_sleep', …) as a standard state and its frame. */
+const SPRITE_STATE = { big_happy: 'proud', big_surprised: 'surprised', big_sleep: 'sleep', big_sit: 'sit', big_wink: 'wink' };
+function frameOfName(name) {
+  if (SPRITE_STATE[name]) return [SPRITE_STATE[name], 0];
+  const m = /^([a-z]+)(\d*)$/.exec(name);
+  return m ? [m[1], Number(m[2] || 0)] : ['idle', 0];
+}
+/** Frame i of a character's state at (x, y): anchor 'feet' (the picture's bottom middle) or 'middle'. A state it does not have: its default. */
+function drawCharFrame(ch, stateId, i, x, y, { scale = 1, flip = 1, rot = 0, sx = 1, sy = 1, anchor = 'feet', alpha = 1 } = {}) {
+  if (!ch) return;
+  const frames = stateOf(ch, stateId)?.frames || [];
+  const im = img(frames[Math.min(i, frames.length - 1)]);
+  const k = charScale(ch, scale);
+  if (!im || !k || !im.naturalWidth) return;
+  const w = im.naturalWidth;
+  const hh = im.naturalHeight;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(flip * k * sx, k * sy);
+  ctx.drawImage(im, -w / 2, anchor === 'feet' ? -hh : -hh / 2, w, hh);
+  ctx.restore();
+}
 function stateOf(ch, id) {
   return ch.states.find((st) => st.id === id) || ch.states.find((st) => st.id === ch.defaultState) || ch.states[0] || null;
 }
@@ -1187,7 +1862,7 @@ function drawActors() {
   for (const a of scene.characters) {
     const ch = charOf(a);
     if (!ch) continue;
-    if (mode === 'play' && hiddenIds.has(a.id)) continue;
+    if (mode === 'play' && (hiddenIds.has(a.id) || sim?.kittens?.some((k) => k.actor === a.id))) continue;
     const ps = playStateOf(a);
     drawCharacter(ch, a.x, a.y, ps.state, ps.t, { scale: a.scale || 1, flip: a.flip, alpha: mode !== 'play' && a.hidden ? 0.4 : 1 });
     if (mode !== 'play' && sel?.kind === 'actor' && sel.id === a.id) {
@@ -1210,20 +1885,20 @@ function placeCharacter(ch, x, y) {
 function actorPanel(a) {
   const ch = charOf(a);
   panel.append(
-    h('h3', {}, ch?.name || 'Герой'),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => ch && openCharacterEditor(ch) }, 'Героят…')),
+    h('h3', {}, ch?.name || 'Character'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => ch && openCharacterEditor(ch) }, 'The character…')),
     h('hr'),
     h('div', { class: 'pair' },
       field('X', round(a.x), (v) => change('ax' + a.id, () => { a.x = v; })),
       field('Y', round(a.y), (v) => change('ay' + a.id, () => { a.y = v; }))),
-    field('Размер', a.scale || 1, (v) => change('as' + a.id, () => { a.scale = v; }), { tip: 'Колко голям е героят в сцената: 1 е размерът му в библиотеката.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
+    field('Size', a.scale || 1, (v) => change('as' + a.id, () => { a.scale = v; }), { tip: 'How big the character is in the scene: 1 is its size in the library.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
     h('div', { class: 'checks' },
-      field('огледален', !!a.flip, (v) => change('af' + a.id, () => { a.flip = v; }), { kind: 'check' }),
-      field('скрит в началото', !!a.hidden, (v) => change('ahid' + a.id, () => { a.hidden = v; }), { kind: 'check' })),
-    ...(ch ? [field('Състояние в началото', stateOf(ch, a.state)?.id || '', (v) => change('ast' + a.id, () => { a.state = v; }), { kind: 'select', options: ch.states.map((st) => [st.id, st.name]) })] : []),
+      field('mirrored', !!a.flip, (v) => change('af' + a.id, () => { a.flip = v; }), { kind: 'check' }),
+      field('hidden at the start', !!a.hidden, (v) => change('ahid' + a.id, () => { a.hidden = v; }), { kind: 'check' })),
+    ...(ch ? [field('State at the start', stateOf(ch, a.state)?.id || '', (v) => change('ast' + a.id, () => { a.state = v; }), { kind: 'select', options: ch.states.map((st) => [st.id, st.name]) })] : []),
     layerRow('actor', a),
-    h('p', { class: 'hint' }, (ch?.controllable ? 'Управляем герой. ' : 'Неуправляем герой: играчът не го движи. ') + 'Мястото е при краката му. Delete го маха от сцената.'),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => removeSelected() }, icon('trash-2'), 'Махни')),
+    h('p', { class: 'hint' }, (ch?.controllable ? 'Controllable character. ' : 'Not controllable: the player does not move it. ') + 'Its position is at its feet. Delete removes it from the scene.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => removeSelected() }, icon('trash-2'), 'Remove')),
   );
 }
 function characterPanel(ch) {
@@ -1231,11 +1906,11 @@ function characterPanel(ch) {
   const first = stateOf(ch, ch.defaultState)?.frames[0];
   panel.append(
     h('h3', {}, ch.name),
-    first ? h('img', { class: 'thumb', src: DATA + first, alt: '' }) : null,
-    h('p', { class: 'hint' }, ch.description || 'Без описание.'),
-    h('p', { class: 'hint' }, `${ch.controllable ? 'Управляем' : 'Неуправляем'} · ширина ${ch.size} px · състояния: ${ch.states.map((st) => st.name).join(', ') || 'няма'}`),
-    h('p', { class: 'hint' }, used ? `В тази сцена: ${used}.` : 'Провлачи го в сцената.'),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => openCharacterEditor(ch) }, icon('pencil'), 'Промени')),
+    first ? h('img', { class: 'thumb', src: dataUrl(first), alt: '' }) : null,
+    h('p', { class: 'hint' }, ch.description || 'No description.'),
+    h('p', { class: 'hint' }, `${ch.controllable ? 'Controllable' : 'Not controllable'} · width ${ch.size} px · states: ${ch.states.map((st) => st.name).join(', ') || 'none'}`),
+    h('p', { class: 'hint' }, used ? `In this scene: ${used}.` : 'Drag it into the scene.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => openCharacterEditor(ch) }, icon('pencil'), 'Edit')),
   );
 }
 
@@ -1477,91 +2152,241 @@ function overlayDrag(d, q) {
     e.u = round(clamp(((q.x - s[0][0]) * dx + (q.y - s[0][1]) * dy) / len, 0, 1), 3);
   }
 }
-function addOverlay(it) {
+function addOverlay(it, at = null) {
   pushUndo();
   scene.overlays ||= [];
   const n = scene.overlays.length;
-  // a picture as wide as the screen (a frame for the camera) goes in the middle; others near the bottom left
+  // where it was dropped on the camera; else a picture as wide as the screen (a frame for the camera) goes in the middle, others near the bottom left
   const wide = it.size >= CAMERA.w * 0.8;
-  const e = { id: uid('h'), kind: 'item', item: it.id, x: wide ? CAMERA.w / 2 : 130 + n * 20, y: wide ? CAMERA.h / 2 : CAMERA.h - 90 - n * 20, scale: 1, flip: false, character: null, u: 0.5, state: null, charFlip: false, charScale: 1 };
+  const e = { id: uid('h'), kind: 'item', item: it.id, x: at ? round(at.x) : wide ? CAMERA.w / 2 : 130 + n * 20, y: at ? round(at.y) : wide ? CAMERA.h / 2 : CAMERA.h - 90 - n * 20, scale: 1, flip: false, character: null, u: 0.5, state: null, charFlip: false, charScale: 1 };
   scene.overlays.push(e);
   select({ kind: 'overlay', id: e.id });
 }
-const overlayName = (e) => overlayItemOf(e)?.name || 'картинка';
-/** A new overlay picture: uploaded in the Overlays tab, with its surface found across its top; placed on the screen at once. */
-async function addOverlayPictures(files) {
-  for (const file of [...files].filter(isPicture)) {
-    try {
-      const path = await uploadPng(file);
-      const im = await loadImage(path);
-      const name = file.name.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ');
-      const it = { id: uniqueId(slug(name) || 'overlay', library.overlayItems.map((x) => x.id)), name, image: path, w: im.naturalWidth, h: im.naturalHeight,
-        size: Math.min(im.naturalWidth, CAMERA.w), surface: await surfaceFromPicture(path) };   // overlays are in screen pixels: real size
-      library.overlayItems.push(it);
-      saveLibrary();
-      addOverlay(it);
-    } catch (e) { flash(`${file.name}: ${e.message}`, true); }
+const overlayName = (e) => overlayItemOf(e)?.name || 'picture';
+/** A new overlay picture before it has a picture: what its window starts from for "+ New". */
+function newOverlayDraft() {
+  return { id: uniqueId('overlay', library.overlayItems.map((x) => x.id)), name: 'New overlay', image: null, w: 0, h: 0, size: 240, surface: [[0.12, 0.1], [0.88, 0.1]] };
+}
+/** An overlay picture's window, like an item's: isNew: not in the library yet; Save adds it, Close leaves nothing behind. */
+function openOverlayEditor(item, isNew = false) {
+  if (closeEditor) closeEditor();
+  showSpace('items');
+  const modal = itemsView;
+  const work = JSON.parse(JSON.stringify(item));
+  /** @type {null | number} which end of the surface is dragged */
+  let dragEnd = null;
+  modal.innerHTML = '';
+  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Green: the surface a character stands on. Drag its two ends.'));
+  const c2 = /** @type {HTMLCanvasElement} */ (view2.querySelector('canvas'));
+  const g = /** @type {CanvasRenderingContext2D} */ (c2.getContext('2d'));
+  const thumbImg = h('img', { class: 'thumb', src: work.image ? dataUrl(work.image) : '', alt: '', hidden: !work.image });
+  const sizeTag = h('b', {}, work.image ? `${work.w}×${work.h}` : '');
+  const pictureLabel = h('span', {}, work.image ? 'Change the picture' : 'Pick a picture');
+  const resLine = h('p', { class: 'item-meta' });
+  const showRes = () => resLine.replaceChildren(...(work.image ? [resTag(work.w, work.size), ' ', resText(work.w, work.size)] : []));
+  showRes();
+  const form = h('form', { onsubmit: (e) => e.preventDefault() },
+    h('h3', {}, 'Overlay picture'),
+    field('Name', work.name, (v) => { work.name = v; }, { kind: 'text' }),
+    h('div', { class: 'field' }, h('span', {}, 'Picture', sizeTag), thumbImg,
+      h('label', { class: 'add' }, pictureLabel, h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const path = await uploadPng(file, 'overlays/' + work.id);
+        const im = await loadImage(path);
+        const first = !work.image;
+        const ratio = first ? 0 : work.size / work.w;
+        work.image = path;
+        work.w = im.naturalWidth;
+        work.h = im.naturalHeight;
+        if (first) {
+          // the first picture: as wide as it is (at most the camera), where one stands across its top, and its name
+          work.size = Math.round(Math.min(work.w, CAMERA.w));
+          work.surface = await surfaceFromPicture(path);
+          if (work.name === 'New overlay') work.name = file.name.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ');
+          const nameBox = /** @type {HTMLInputElement | null} */ (form.querySelector('input[type=text]'));
+          if (nameBox) nameBox.value = work.name;
+          const sizeBox = /** @type {HTMLInputElement | null} */ (form.querySelector('input[type=number]'));
+          if (sizeBox) sizeBox.value = String(work.size);
+        } else work.size = Math.round(work.w * ratio);
+        thumbImg.setAttribute('src', dataUrl(path));
+        thumbImg.hidden = false;
+        sizeTag.textContent = `${work.w}×${work.h}`;
+        pictureLabel.textContent = 'Change the picture';
+        showRes();
+      } }))),
+    field('Width on the screen (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); showRes(); }, { min: 4, max: 5000, step: 1, tip: 'How wide it is on the game screen (the camera), in its pixels. A copy placed on the camera can be made bigger or smaller.' }),
+    resLine,
+    h('hr'),
+    h('h4', {}, 'Surface'),
+    h('p', { class: 'hint' }, 'Where a character stands on it (the green line). A character put on the picture is always seen, wherever the kitten goes.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: async () => { if (work.image) work.surface = await surfaceFromPicture(work.image); } }, 'Across the top')),
+    h('div', { class: 'actions' },
+      isNew ? null : h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteOverlayItem(item)) close(); } }, 'Delete'),
+      h('span', { style: 'flex:1' }),
+      h('button', { type: 'button', onclick: () => close() }, 'Close'),
+      h('button', { type: 'button', class: 'primary', onclick: save }, 'Save')),
+  );
+  modal.append(
+    h('div', { class: 'items-head' },
+      h('button', { type: 'button', class: 'ghost', onclick: () => close() }, icon('arrow-left'), 'Back to the scene'),
+      h('h3', {}, item.name)),
+    h('div', { class: 'dialog' }, view2, form));
+  icons(modal);
+
+  function save() {
+    if (!work.image) { flash('Pick a picture first', true); return; }
+    Object.assign(item, work);
+    if (isNew) { library.overlayItems.push(item); isNew = false; sel = { kind: 'overlayItem', id: item.id }; }
+    saveLibrary();
+    renderRight();
+    renderPanel();
+    close();
   }
+  function close() {
+    // a new one closed without saving: its folder (with the picture picked) goes away again
+    if (isNew && work.image) api('DELETE', 'overlays/' + work.id).catch(() => {});
+    cancelAnimationFrame(raf);
+    window.removeEventListener('keydown', onKey, true);
+    closeEditor = null;
+    modal.innerHTML = '';
+    showSpace('scene');
+  }
+  closeEditor = close;
+  function onKey(e) {
+    const tag = /** @type {HTMLElement} */ (e.target).tagName;
+    if (e.key === 'Escape' && tag !== 'INPUT' && tag !== 'TEXTAREA') { e.stopPropagation(); close(); }
+  }
+  window.addEventListener('keydown', onKey, true);
+
+  // the picture, and the surface's ends dragged on it (they are kept as fractions of the picture)
+  const fitT = () => {
+    const cw = c2.clientWidth;
+    const ch = c2.clientHeight;
+    const z = work.w ? Math.min((cw - 50) / work.w, (ch - 70) / work.h, 6) : 1;
+    return { z, ox: (cw - work.w * z) / 2, oy: (ch - 30 - work.h * z) / 2 };
+  };
+  const ends = () => {
+    const { z, ox, oy } = fitT();
+    return work.surface.map(([u, v]) => [ox + u * work.w * z, oy + v * work.h * z]);
+  };
+  const at = (e) => { const r = c2.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  c2.addEventListener('pointerdown', (e) => {
+    if (!work.image || e.button !== 0) return;
+    const [x, y] = at(e);
+    const i = ends().findIndex(([ex, ey]) => Math.hypot(ex - x, ey - y) < 12);
+    if (i < 0) return;
+    dragEnd = i;
+    c2.setPointerCapture(e.pointerId);
+  });
+  c2.addEventListener('pointermove', (e) => {
+    if (dragEnd === null) return;
+    const [x, y] = at(e);
+    const { z, ox, oy } = fitT();
+    work.surface[dragEnd] = [round(clamp((x - ox) / (work.w * z), 0, 1), 3), round(clamp((y - oy) / (work.h * z), 0, 1), 3)];
+  });
+  c2.addEventListener('pointerup', () => { dragEnd = null; });
+
+  let raf = 0;
+  const frame = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = c2.clientWidth;
+    const ch = c2.clientHeight;
+    if (c2.width !== Math.round(cw * dpr)) { c2.width = Math.round(cw * dpr); c2.height = Math.round(ch * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    if (work.image) {
+      const { z, ox, oy } = fitT();
+      const cell = 10;                   // a checkerboard under the picture
+      for (let y = 0; y < work.h * z; y += cell) {
+        for (let x = 0; x < work.w * z; x += cell) {
+          g.fillStyle = ((x + y) / cell) % 2 ? '#e9ebf2' : '#f8f9fc';
+          g.fillRect(ox + x, oy + y, Math.min(cell, work.w * z - x), Math.min(cell, work.h * z - y));
+        }
+      }
+      const im = img(work.image);
+      if (im) g.drawImage(im, ox, oy, work.w * z, work.h * z);
+      const [a, b] = ends();
+      g.strokeStyle = '#19c37d';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.lineTo(b[0], b[1]);
+      g.stroke();
+      for (const [x, y] of [a, b]) {
+        g.beginPath();
+        g.arc(x, y, 7, 0, Math.PI * 2);
+        g.fillStyle = '#fff';
+        g.fill();
+        g.stroke();
+      }
+    } else {
+      g.fillStyle = '#8a8ca0';
+      g.font = '14px Inter, system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillText('Pick a picture on the right', cw / 2, ch / 2);
+      g.textAlign = 'start';
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
 }
 function deleteOverlayItem(it) {
   const used = (scene.overlays || []).some((e) => e.item === it.id);
-  if (!confirm(`Да изтрия ли картинката „${it.name}“?${used ? ' Махам я и от overlays на тази сцена.' : ''}`)) return;
+  if (!confirm(`Delete the picture "${it.name}"?${used ? ' It is also removed from this scene\'s overlays.' : ''}`)) return false;
   library.overlayItems = library.overlayItems.filter((x) => x !== it);
   if (used) change('del-overlay-item', () => { scene.overlays = scene.overlays.filter((e) => e.item !== it.id); });
-  removeImageIfUnused(it.image);
+  api('DELETE', 'overlays/' + it.id).catch((e) => flash('Not deleted: ' + e.message, true));   // its folder, with the picture
   saveLibrary();
   select(null);
+  return true;
+}
+/** A picked overlay picture: a preview above the list, like an item's; it goes on the camera by dragging it. */
+function overlayItemPanel(it) {
+  const usedHere = (scene.overlays || []).filter((e) => e.item === it.id).length;
+  panel.append(
+    h('div', { class: 'item-head' },
+      h('h3', {}, it.name),
+      h('button', { type: 'button', title: 'Edit the picture', 'aria-label': 'Edit the picture', onclick: () => openOverlayEditor(it) }, icon('pencil'))),
+    h('img', { class: 'thumb', src: dataUrl(it.image), alt: '' }),
+    h('p', { class: 'item-meta' }, `On this scene's camera: ${usedHere}`),
+    h('p', { class: 'item-meta' }, resTag(it.w, overlayScenePx(it)), ' ', resText(it.w, overlayScenePx(it))),
+  );
 }
 function overlaysTab(box) {
-  const list = scene.overlays || [];
   box.append(
-    h('h3', {}, 'Overlays'),
-    h('p', { class: 'hint' }, 'Слой над играта, закачен за екрана: не се мести със сцената и няма физика. Тук слагаш предмети (например рафт в единия край), отбелязваш на коя част от тях се стъпва и слагаш там герой. Той се вижда винаги, където и да отиде котето. Героите по подразбиране са в сцената; в overlays са само тези, сложени тук.'),
-    h('h4', {}, 'Картинки'),
-    h('p', { class: 'hint' }, 'Свои картинки, не предметите от сцената. Клик слага предмета на екрана.'),
-    h('div', { class: 'overlay-items' },
-      library.overlayItems.map((it) => h('button', { type: 'button', class: 'overlay-pick', title: it.name, onclick: () => addOverlay(it) }, h('img', { src: DATA + it.image, alt: '' }), h('span', {}, it.name))),
-      h('label', { class: 'overlay-pick add' }, icon('upload'), h('span', {}, 'Нов (PNG)'),
-        h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true, onchange: (ev) => { addOverlayPictures(ev.target.files || []); ev.target.value = ''; } }))),
-    list.length
-      ? h('div', { class: 'overlay-list' }, list.map((e) => {
-        const ch = e.character && charOf(e);
-        return h('button', { type: 'button', class: 'overlay-row' + (sel?.kind === 'overlay' && sel.id === e.id ? ' on' : ''), onclick: () => select({ kind: 'overlay', id: e.id }) },
-          overlayItemOf(e) ? h('img', { src: DATA + overlayItemOf(e)?.image, alt: '' }) : icon('square'),
-          h('span', {}, overlayName(e) + (ch ? ' + ' + ch.name : '')),
-          h('small', {}, e.hidden ? 'скрит' : ''));
-      }))
-      : h('p', { class: 'hint' }, 'Още няма нищо в overlays.'),
-    h('p', { class: 'hint' }, 'Докато този таб е отворен, overlays се избират и мести в рамката на камерата: зелената линия е повърхността (дърпай краищата ѝ), оранжевата точка е мястото на героя по нея, квадратчето долу вдясно ги разтяга (със Shift в пропорция). Иначе са бледи и не пречат.'),
+    h('div', { class: 'palette real overlay-palette' },
+      newTile(() => openOverlayEditor(newOverlayDraft(), true)),
+      library.overlayItems.map((it) => h('div', { class: 'pal pic' + (sel?.kind === 'overlayItem' && sel.id === it.id ? ' on' : ''), title: it.name, draggable: 'true',
+        onclick: () => select({ kind: 'overlayItem', id: it.id }), ondblclick: () => openOverlayEditor(it), ondragstart: (e) => {
+        e.dataTransfer?.setData('text/x-overlay', it.id);
+        dragLook(e, it, /** @type {HTMLImageElement} */ (e.currentTarget.querySelector('img')));
+      } }, h('img', { src: dataUrl(it.image), alt: it.name, style: `--w: ${it.size}px` }), resBadge(it.w, overlayScenePx(it))))),
   );
 }
 function overlayPanel(e) {
   const ch = e.character && charOf(e);
   const it = overlayItemOf(e);
   const box = overlayBox(e);
-  const k = () => (it.size / it.w) * (e.scale || 1);   // read when typed: "Размер" may have changed since
+  const k = () => (it.size / it.w) * (e.scale || 1);   // read when typed: "Size" may have changed since
   const looks = [
-    field('Размер', e.scale || 1, (v) => change('hs' + e.id, () => { e.scale = v; }), { tip: 'Колко голяма е картинката на екрана: 1 е размерът ѝ в библиотеката.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
-    field('Ъгъл', round(e.angle || 0), (v) => change('ha' + e.id, () => { e.angle = v; }), { tip: 'Завъртане на картинката в градуси: 0 е както е нарисувана.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
+    field('Size', e.scale || 1, (v) => change('hs' + e.id, () => { e.scale = v; }), { tip: 'How big the picture is on the screen: 1 is its size in the library.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
+    field('Angle', round(e.angle || 0), (v) => change('ha' + e.id, () => { e.angle = v; }), { tip: 'Rotation of the picture in degrees: 0 is as drawn.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
     ...(it && box ? [
       h('div', { class: 'pair' },
-        field('Ширина', round(box.w), (v) => { if (v > 4) change('hsx' + e.id, () => { e.sx = round(v / (it.w * k()), 3); }); }),
-        field('Височина', round(box.h), (v) => { if (v > 4) change('hsy' + e.id, () => { e.sy = round(v / (it.h * k()), 3); }); })),
+        field('Width', round(box.w), (v) => { if (v > 4) change('hsx' + e.id, () => { e.sx = round(v / (it.w * k()), 3); }); }),
+        field('Height', round(box.h), (v) => { if (v > 4) change('hsy' + e.id, () => { e.sy = round(v / (it.h * k()), 3); }); })),
       ...((e.sx && e.sx !== 1) || (e.sy && e.sy !== 1)
-        ? [h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { change('hs1' + e.id, () => { delete e.sx; delete e.sy; }); renderPanel(); } }, 'Без разтягане'))]
+        ? [h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { change('hs1' + e.id, () => { delete e.sx; delete e.sy; }); renderPanel(); } }, 'No stretching'))]
         : []),
-      h('p', { class: 'hint' }, 'Квадратчето долу вдясно го разтяга (със Shift запазва пропорцията), кръгчето отгоре го завърта (със Shift през 15°).'),
+      h('p', { class: 'hint' }, 'The square at the bottom right stretches it (Shift keeps the proportion), the circle on top rotates it (Shift in 15° steps).'),
     ] : []),
-    h('div', { class: 'checks' }, field('огледален', !!e.flip, (v) => change('hfl' + e.id, () => { e.flip = v; }), { kind: 'check' })),
+    h('div', { class: 'checks' }, field('mirrored', !!e.flip, (v) => change('hfl' + e.id, () => { e.flip = v; }), { kind: 'check' })),
     layerRow('overlay', e),
     ...(it ? [
-      h('h4', {}, 'Картинката (за всички сцени)'),
-      field('Име', it.name, (v) => { it.name = v; saveLibrary(); }, { kind: 'text' }),
-      field('Ширина', it.size, (v) => { if (v > 4) { it.size = v; saveLibrary(); } }),
-      h('p', { class: 'hint' }, 'Повърхност: зелената линия, на нея стои героят. Дърпай двата ѝ края в рамката на камерата; пази се в картинката.'),
-      h('div', { class: 'row' },
-        h('button', { type: 'button', onclick: async () => { it.surface = await surfaceFromPicture(it.image); saveLibrary(); renderPanel(); } }, 'Повърхността отгоре'),
-        h('button', { type: 'button', class: 'danger', onclick: () => deleteOverlayItem(it) }, 'Изтрий картинката')),
+      h('h4', {}, 'The picture (for all scenes)'),
+      h('p', { class: 'hint' }, 'Its name, width and surface (the green line the character stands on; its ends can also be dragged in the camera frame) are in its window.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => openOverlayEditor(it) }, icon('pencil'), 'Edit the picture')),
     ] : []),
   ];
   panel.append(
@@ -1570,18 +2395,18 @@ function overlayPanel(e) {
       field('X', round(e.x), (v) => change('hx' + e.id, () => { e.x = v; })),
       field('Y', round(e.y), (v) => change('hy' + e.id, () => { e.y = v; }))),
     ...looks,
-    h('h4', {}, 'Място за герой'),
-    field('Герой', e.character || '', (v) => { change('hch' + e.id, () => { e.character = v || null; e.state = (v && library.characters.find((c) => c.id === v)?.defaultState) || null; }); renderPanel(); },
-      { kind: 'select', options: [['', 'няма'], ...library.characters.map((c) => [c.id, c.name])] }),
+    h('h4', {}, 'Character spot'),
+    field('Character', e.character || '', (v) => { change('hch' + e.id, () => { e.character = v || null; e.state = (v && library.characters.find((c) => c.id === v)?.defaultState) || null; }); renderPanel(); },
+      { kind: 'select', options: [['', 'none'], ...library.characters.map((c) => [c.id, c.name])] }),
     ...(ch ? [
-      field('Място по повърхността', e.u ?? 0.5, (v) => change('hu' + e.id, () => { e.u = v; }), { tip: 'Къде по картинката стои героят: 0 е в левия край, 0.5 в средата, 1 в десния.', kind: 'range', min: 0, max: 1, step: 0.01 }),
-      field('Размер на героя', e.charScale || 1, (v) => change('hcs' + e.id, () => { e.charScale = v; }), { tip: 'Колко голям е героят върху картинката: 1 е размерът му в библиотеката.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
-      field('Състояние в началото', stateOf(ch, e.state)?.id || '', (v) => change('hst' + e.id, () => { e.state = v; }), { kind: 'select', options: ch.states.map((st) => [st.id, st.name]) }),
-      h('div', { class: 'checks' }, field('героят е огледален', !!e.charFlip, (v) => change('hcf' + e.id, () => { e.charFlip = v; }), { kind: 'check' })),
+      field('Spot on the surface', e.u ?? 0.5, (v) => change('hu' + e.id, () => { e.u = v; }), { tip: 'Where on the picture the character stands: 0 is the left end, 0.5 the middle, 1 the right.', kind: 'range', min: 0, max: 1, step: 0.01 }),
+      field('Character size', e.charScale || 1, (v) => change('hcs' + e.id, () => { e.charScale = v; }), { tip: 'How big the character is on the picture: 1 is its size in the library.', kind: 'range', min: 0.2, max: 4, step: 0.05, suffix: '×' }),
+      field('State at the start', stateOf(ch, e.state)?.id || '', (v) => change('hst' + e.id, () => { e.state = v; }), { kind: 'select', options: ch.states.map((st) => [st.id, st.name]) }),
+      h('div', { class: 'checks' }, field('character mirrored', !!e.charFlip, (v) => change('hcf' + e.id, () => { e.charFlip = v; }), { kind: 'check' })),
     ] : []),
-    h('div', { class: 'checks' }, field('скрит в началото', !!e.hidden, (v) => change('hhid' + e.id, () => { e.hidden = v; }), { kind: 'check' })),
-    h('p', { class: 'hint' }, 'Закачено за екрана на играта, не за сцената. Събитията могат да го покажат или скрият, а героят тук говори и сменя състояния като героите в сцената.'),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => removeSelected() }, icon('trash-2'), 'Махни')),
+    h('div', { class: 'checks' }, field('hidden at the start', !!e.hidden, (v) => change('hhid' + e.id, () => { e.hidden = v; }), { kind: 'check' })),
+    h('p', { class: 'hint' }, 'Fixed to the game screen, not the scene. Events can show or hide it, and the character here talks and changes states like the characters in the scene.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => removeSelected() }, icon('trash-2'), 'Remove')),
   );
 }
 
@@ -1651,30 +2476,40 @@ function drawBubbles(ox, oy, sw, sh) {
     ctx.restore();
   }
 }
+/** The camera becomes another device's screen: its width changes, its height stays. Remembered in this browser. */
+function setDevice(id) {
+  device = DEVICES.find((d) => d.id === id) || DEVICES[0];
+  CAMERA.w = device.w;
+  cam.w = CAMERA.w;
+  try { localStorage.setItem('ak-editor-device', device.id); } catch { /* fine */ }
+  renderPanel();
+}
 function cameraPanel() {
   const c = cameraOf();
   const vig = vignetteOf();
   const glow = kittenLightOf();
   panel.append(
-    h('h3', {}, 'Камера'),
+    h('h3', {}, 'Camera'),
     h('div', { class: 'pair' },
       field('X', round(c.x), (v) => change('cam-x', () => setCamera({ x: v }))),
       field('Y', round(c.y), (v) => change('cam-y', () => setCamera({ y: v })))),
-    h('p', { class: 'hint' }, `Какво вижда детето, когато нивото започне: екранът на играта, ${c.w}×${c.h}, едно към едно. Щом котето тръгне, камерата го следва. Местиш я за етикета.`),
+    field('Device', device.id, (v) => setDevice(v), { kind: 'select', options: DEVICES.map((d) => [d.id, `${d.name} (${d.w}×${CAMERA.h})`]),
+      tip: 'Which screen the camera is: always 540 high, as wide as that screen is on its side. Only for the editor and Play here: the scene stays the same.' }),
+    h('p', { class: 'hint' }, `What the child sees when the level starts: the game screen, ${c.w}×${c.h}, one to one. Once the kitten moves, the camera follows it. Move it by its label.`),
     scene.camera
-      ? h('button', { type: 'button', class: 'pill-btn', onclick: () => change('cam-auto', () => { delete scene.camera; renderPanel(); }) }, 'Около котето')
-      : h('p', { class: 'hint' }, 'Сега рамката стои около котето.'),
+      ? h('button', { type: 'button', class: 'pill-btn', onclick: () => change('cam-auto', () => { delete scene.camera; renderPanel(); }) }, 'Around the kitten')
+      : h('p', { class: 'hint' }, 'The frame is now around the kitten.'),
     h('hr'),
-    h('h4', {}, 'Тъмни краища'),
-    field('Сила', vig.strength, (v) => change('vig-s', () => setVignette({ strength: v })),
-      { tip: 'Колко потъмняват краищата на екрана, за да гледа окото към средата: 0 никак.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Радиус', vig.radius, (v) => change('vig-r', () => setVignette({ radius: v })),
-      { tip: 'Колко голяма е светлата среда: малко потъмнява почти целия екран, много само самите краища.', kind: 'range', min: 0.05, max: 0.95, step: 0.05 }),
-    h('h4', {}, 'Светлина около котето'),
-    field('Сила', glow.strength, (v) => change('kl-s', () => setKittenLight({ strength: v })),
-      { tip: 'Колко светло е около котето, където и да отиде: 0 никак.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Размер', glow.size, (v) => change('kl-r', () => setKittenLight({ size: v })),
-      { tip: 'Колко далеч от котето стига светлината, в пиксели на сцената.', kind: 'range', min: 40, max: 500, step: 10, suffix: ' px' }),
+    h('h4', {}, 'Dark edges'),
+    field('Strength', vig.strength, (v) => change('vig-s', () => setVignette({ strength: v })),
+      { tip: 'How much the screen edges darken so the eye looks at the middle: 0 not at all.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Radius', vig.radius, (v) => change('vig-r', () => setVignette({ radius: v })),
+      { tip: 'How big the bright middle is: small darkens almost the whole screen, large only the very edges.', kind: 'range', min: 0.05, max: 0.95, step: 0.05 }),
+    h('h4', {}, 'Light around the kitten'),
+    field('Strength', glow.strength, (v) => change('kl-s', () => setKittenLight({ strength: v })),
+      { tip: 'How bright it is around the kitten, wherever it goes: 0 not at all.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Size', glow.size, (v) => change('kl-r', () => setKittenLight({ size: v })),
+      { tip: 'How far from the kitten the light reaches, in scene pixels.', kind: 'range', min: 40, max: 500, step: 10, suffix: ' px' }),
   );
 }
 /** Light around the kitten: strength 0 (none) to 1, size = how far it reaches (scene pixels). */
@@ -1726,64 +2561,97 @@ function drawVignette(c) {
 
 function itemPanel(it) {
   const usedHere = scene.placed.filter((p) => p.item === it.id).length;
+  // the name with Edit next to the ✕; it goes into the scene by dragging it from the list
+  const kindField = field('Kind', it.kind || '', (v) => {
+      if (v) it.kind = v; else delete it.kind;
+      saveLibrary();
+      renderLibrary();
+  }, { kind: 'select', options: [['', 'item'], ['cloth', 'tablecloth (interactive)'], ['pulley', 'pulley lift (interactive)']], tip: 'Tablecloth: placed in the scene, it is a cloth: its ends drape over the edge of the table, and the kitten grabs them and pulls it. Lift: the picture is a basket; placed in the scene, it comes with a second basket and a rope over two wheels.' });
+  kindField.classList.add('inline');
   panel.append(
-    h('h3', {}, it.name),
-    h('img', { class: 'thumb', src: DATA + it.image, alt: '' }),
-    h('p', { class: 'hint' }, it.description || 'Без описание.'),
-    h('p', { class: 'hint' }, `${it.body === 'dynamic' ? 'Пада и се бута' : 'Неподвижен'} · триене ${it.friction} · отскок ${it.bounce} · тегло ${it.density}${it.breakable ? ` · чупи се (здравина ${it.strength ?? 6})` : ''} · ширина ${it.size} px · ${piecesOf(it).length} части`),
-    h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'primary', onclick: () => placeItem(it, view.x + canvasW() / 2 / view.z, view.y + canvasH() / 2 / view.z) }, 'Сложи в сцената'),
-      h('button', { type: 'button', onclick: () => openItemEditor(it) }, 'Промени…')),
-    h('p', { class: 'hint' }, `В тази сцена: ${usedHere}.`),
+    h('div', { class: 'item-head' },
+      h('h3', {}, it.name),
+      h('button', { type: 'button', title: 'Edit the item', 'aria-label': 'Edit the item', onclick: () => openItemEditor(it) }, icon('pencil'))),
+    h('img', { class: 'thumb', src: dataUrl(it.image), alt: '' }),
+    h('p', { class: 'item-meta' }, [it.description, `In this scene: ${usedHere}`].filter(Boolean).join(' · ')),
+    h('p', { class: 'item-meta' }, resTag(it.w, itemScenePx(it)), ' ', resText(it.w, itemScenePx(it))),
+    kindField,
   );
 }
 
-/** The scene's background: pick one, add one, and the chosen one's settings. */
+/**
+ * The scene's levels, far to near. Level 0 is the background; the minus levels are pictures behind it, seen through its
+ * see-through parts (windows), the plus ones are pictures in front of everything. Each is so many metres from the scene,
+ * and that decides how fast it moves while playing. Every level but 0 can be removed.
+ */
+function levelsSection() {
+  const list = scene.layers || [];
+  const back = list.filter((l) => l.dist < 0).sort((a, b) => a.dist - b.dist);
+  const front = list.filter((l) => l.dist > 0).sort((a, b) => a.dist - b.dist);
+  const edit = (key, fn) => { change(key, fn); renderPanel(); };
+  const thumb = (id) => {
+    const b = library.backgrounds.find((x) => x.id === id);
+    return h('span', { class: 'level-thumb', title: b?.name || 'no picture' }, b ? h('img', { src: dataUrl(b.image), alt: '' }) : null, b ? resBadge(b.w, backdropScenePx(b)) : null);
+  };
+  const browse = (key, pick) => h('button', { type: 'button', class: 'level-browse', title: 'Pick a picture from the gallery', onclick: async () => {
+    const path = await openGallery('Picture for the level');
+    if (!path) return;
+    try { const b = await backgroundFor(path); edit(key, () => pick(b.id)); } catch (err) { flash(err.message, true); }
+  } }, icon('image'));
+  const distBox = (l) => {
+    const input = h('input', { type: 'number', step: 0.05, value: l.dist, title: 'Metres from the scene: minus behind it, plus in front of it' });
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (!Number.isFinite(v) || v === 0) { input.value = l.dist; return; }
+      edit('lay-dist', () => { l.dist = clamp(v, -200, NEAREST_M); });
+    });
+    return h('span', { class: 'level-dist' }, input, 'm', h('i', {}, '×' + depthAt(l.dist).toFixed(2)));
+  };
+  const row = (n, l) => h('div', { class: 'level-row' },
+    h('b', {}, String(n)), thumb(l.background), browse('lay-img', (id) => { l.background = id; }), distBox(l),
+    h('button', { type: 'button', class: 'level-del', title: 'Remove the level', onclick: () => edit('lay-del', () => {
+      list.splice(list.indexOf(l), 1);
+      if (!list.length) delete scene.layers;
+    }) }, icon('x')));
+  const add = (text, dist) => h('button', { type: 'button', class: 'level-add', onclick: () => edit('lay-add', () => {
+    (scene.layers ||= []).push({ background: null, dist });
+  }) }, icon('plus'), text);
+  return [
+    h('h4', {}, 'Levels'),
+    h('p', { class: 'hint' }, `0 is the background. Minus levels are behind it and show through its transparent parts (the windows); plus levels are in front of everything. The number is how many metres the level is from the scene; it sets how fast it moves in the game (×). The nearest is +${NEAREST_M} m.`),
+    add('Level behind', back.length ? roundDist(back[0].dist * 2) : -2),
+    ...back.map((l, i) => row(i - back.length, l)),
+    h('div', { class: 'level-row base' },
+      h('b', {}, '0'), thumb(scene.background), browse('background', (id) => { scene.background = id; }),
+      h('span', { class: 'level-dist' }, 'background, 0 m'),
+      // takes the background off this scene; level 0 stays, the picture stays in the library and the gallery
+      scene.background ? h('button', { type: 'button', class: 'level-del', title: 'Remove the background from this scene', onclick: () => edit('background', () => { scene.background = null; }) }, icon('x')) : null),
+    ...front.map((l, i) => row(i + 1, l)),
+    add('Level in front', front.length ? Math.min(NEAREST_M, roundDist(front[front.length - 1].dist + 0.2)) : 0.3),
+  ];
+}
+
+/** The settings of the background (level 0), shared by every scene that uses it. */
 function backgroundSection() {
-  const setBg = (id) => { change('background', () => { scene.background = id; }); renderPanel(); };
-  const tiles = h('div', { class: 'bg-grid' },
-    h('button', { type: 'button', class: 'bg-tile none' + (scene.background ? '' : ' on'), onclick: () => setBg(null) }, 'без фон'),
-    ...library.backgrounds.map((b) => h('button', { type: 'button', class: 'bg-tile' + (scene.background === b.id ? ' on' : ''), title: b.name, onclick: () => setBg(b.id) },
-      h('img', { src: DATA + b.image, alt: '' }), h('span', {}, b.name))),
-    h('button', { type: 'button', class: 'bg-tile add', onclick: () => pickFiles('background') }, icon('plus'), 'PNG'));
-  const out = [h('h4', {}, 'Фон'), tiles];
   const b = library.backgrounds.find((x) => x.id === scene.background);
-  if (!b) return out;
+  if (!b) return [];
   const edit = (fn) => { fn(); saveLibrary(); };
-  out.push(
-    field('Име на фона', b.name, (v) => edit(() => { b.name = v; }), { kind: 'text' }),
-    field('Как стои', b.fit, (v) => edit(() => { b.fit = v; }), { kind: 'select', options: [['cover', 'покрива сцената'], ['stretch', 'разтегнат по сцената'], ['tile', 'повтаря се хоризонтално'], ['natural', 'истински размер']] }),
-    field('Отместване хоризонтално', b.alignX, (v) => edit(() => { b.alignX = v; }), { tip: 'Коя част от фона се вижда, когато е по-широк от сцената: 0 левият край, 0.5 средата, 1 десният.', kind: 'range', min: 0, max: 1, step: 0.01 }),
-    field('Отместване вертикално', b.alignY, (v) => edit(() => { b.alignY = v; }), { tip: 'Коя част от фона се вижда, когато е по-висок от сцената: 0 горният край, 0.5 средата, 1 долният.', kind: 'range', min: 0, max: 1, step: 0.01 }),
-    h('p', { class: 'hint' }, `${b.w}×${b.h} px. Фонът е общ: промените тук важат за всички сцени с него.`),
-    h('div', { class: 'row' },
-      h('label', { class: 'add' }, 'Смени картинката', h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const path = await uploadPng(file);
-        const im = await loadImage(path);
-        edit(() => { b.image = path; b.w = im.naturalWidth; b.h = im.naturalHeight; });
-        renderPanel();
-      } })),
-      h('span', { style: 'flex:1' }),
-      h('button', { type: 'button', class: 'danger', onclick: () => deleteBackground(b) }, 'Изтрий фона')),
-  );
-  return out;
+  return [
+    h('h4', {}, 'Background (level 0)'),
+    field('Background name', b.name, (v) => edit(() => { b.name = v; }), { kind: 'text' }),
+    field('Fit', b.fit, (v) => edit(() => { b.fit = v; }), { kind: 'select', options: [['cover', 'covers the scene'], ['stretch', 'stretched to the scene'], ['tile', 'repeats horizontally'], ['natural', 'actual size']] }),
+    field('Horizontal offset', b.alignX, (v) => edit(() => { b.alignX = v; }), { tip: 'Which part of the background shows when it is wider than the scene: 0 the left edge, 0.5 the middle, 1 the right.', kind: 'range', min: 0, max: 1, step: 0.01 }),
+    field('Vertical offset', b.alignY, (v) => edit(() => { b.alignY = v; }), { tip: 'Which part of the background shows when it is taller than the scene: 0 the top, 0.5 the middle, 1 the bottom.', kind: 'range', min: 0, max: 1, step: 0.01 }),
+    h('p', { class: 'hint' }, `${b.w}×${b.h} px. The background is shared: changes here apply to every scene that uses it.`),
+    h('p', { class: 'item-meta' }, resTag(b.w, backdropScenePx(b)), ' On this scene: ', resText(b.w, backdropScenePx(b))),
+  ];
 }
 
-function deleteBackground(b) {
-  if (!confirm(`Да изтрия ли фона „${b.name}“? Сцените, които го ползват, остават без фон.`)) return;
-  library.backgrounds = library.backgrounds.filter((x) => x !== b);
-  if (scene.background === b.id) change('background', () => { scene.background = null; });
-  removeImageIfUnused(b.image);
-  saveLibrary();
-  renderPanel();
-}
 function deleteItem(it) {
-  if (!confirm(`Да изтрия ли предмета „${it.name}“? Махам го и от тази сцена; в други сцени просто няма да се показва.`)) return false;
+  if (!confirm(`Delete the item "${it.name}"? It is also removed from this scene; in other scenes it simply will not show.`)) return false;
   library.items = library.items.filter((x) => x !== it);
   if (scene.placed.some((p) => p.item === it.id)) change('del-item', () => { scene.placed = scene.placed.filter((p) => p.item !== it.id); });
-  removeImageIfUnused(it.image);
+  api('DELETE', 'items/' + it.id).catch((e) => flash('Not deleted: ' + e.message, true));   // its folder, with the picture
   saveLibrary();
   select(null);
   return true;
@@ -1792,15 +2660,25 @@ function removeImageIfUnused(path) {
   const used = library.items.some((x) => x.image === path) || library.backgrounds.some((x) => x.image === path)
     || library.overlayItems.some((x) => x.image === path) || (scene.overlays || []).some((e) => e.image === path)
     || library.characters.some((c) => c.states.some((st) => st.frames.includes(path)));
-  if (!used) api('DELETE', 'images/' + path.split('/').pop()).catch(() => {});
+  // the gallery keeps its pictures; only a picture in an item's or a character's folder goes
+  if (!used && !path.startsWith('images/')) api('DELETE', 'files/' + path).catch(() => {});
 }
 
 // ---------------------------------------------------------------- scene actions
 function placeItem(it, x, y) {
   stopSettle();
   pushUndo();
-  const p = { id: uid('p'), item: it.id, x: round(x), y: round(y), angle: 0, scale: 1, flip: false, pinned: false, target: false };
+  const make = (px, py) => ({ id: uid('p'), item: it.id, x: round(px), y: round(py), angle: 0, scale: 1, flip: false, pinned: false, target: false });
+  const p = make(x, y);
+  if (it.kind === 'cloth') p.cloth = true;           // a tablecloth item is a cloth right away
   scene.placed.push(p);
+  if (it.kind === 'pulley') {
+    // a lift is two baskets on one rope over two wheels: the second basket to the right, the wheels above both
+    const q = make(x + 240, y);
+    p.pulley = { with: q.id, top: round(Math.max(10, y - 220)) };
+    q.pulley = { with: p.id, top: p.pulley.top };
+    scene.placed.push(q);
+  }
   select({ kind: 'placed', id: p.id });
   startSettle();
 }
@@ -1825,12 +2703,12 @@ function layerRow(kind, thing) {
   const n = list.length;
   const btn = (name, tip, dir, off) => h('button', { type: 'button', class: 'icon-only', title: tip, disabled: off, onclick: () => restack(dir) }, icon(name));
   return h('div', { class: 'field layer' },
-    h('span', {}, 'Слой', h('b', {}, `${i + 1} от ${n}`)),
+    h('span', {}, 'Layer', h('b', {}, `${i + 1} of ${n}`)),
     h('div', { class: 'row' },
-      btn('arrow-up-to-line', 'Най-отгоре (⇧⌘])', Infinity, i === n - 1),
-      btn('arrow-up', 'Нагоре (⌘])', 1, i === n - 1),
-      btn('arrow-down', 'Надолу (⌘[)', -1, i === 0),
-      btn('arrow-down-to-line', 'Най-отдолу (⇧⌘[)', -Infinity, i === 0)));
+      btn('arrow-up-to-line', 'To the top (⇧⌘])', Infinity, i === n - 1),
+      btn('arrow-up', 'Up (⌘])', 1, i === n - 1),
+      btn('arrow-down', 'Down (⌘[)', -1, i === 0),
+      btn('arrow-down-to-line', 'To the bottom (⇧⌘[)', -Infinity, i === 0)));
 }
 function duplicate() {
   const thing = selected();
@@ -1850,6 +2728,8 @@ function duplicate() {
 function removeSelected() {
   if (!sel) return;
   if (sel.kind === 'item') { const it = selected(); if (it) deleteItem(it); return; }
+  if (sel.kind === 'overlayItem') { const it = selected(); if (it) deleteOverlayItem(it); return; }
+  if (sel.kind === 'control') { const id = sel.id; change('ctl-del', () => { scene.controls = controlsOf().filter((c) => c.id !== id); }); select(null); return; }
   if (sel.kind === 'place') { removePlace(sel.id); select(null); return; }
   if (sel.kind !== 'placed' && sel.kind !== 'solid' && sel.kind !== 'actor' && sel.kind !== 'overlay') return;
   pushUndo();
@@ -1862,7 +2742,7 @@ function removeSelected() {
 }
 
 async function openScene(id) {
-  if (dirty && !confirm('Има незапазени промени в тази сцена. Да ги загубя ли?')) return;
+  if (dirty && !confirm('This scene has unsaved changes. Discard them?')) return;
   stopPlay();
   stopSettle();
   try {
@@ -1872,22 +2752,25 @@ async function openScene(id) {
     scene.characters ||= [];
     scene.overlays = (scene.overlays || []).filter((e) => e.kind === 'item');   // overlays are pictures only
     scene.solids ||= [];
+    const oldH = scene.h;
+    scene.h = CAMERA.h;                  // always the camera's height
     undoStack.length = 0;
     redoStack.length = 0;
-    dirty = false;
+    dirty = oldH !== CAMERA.h && !readOnly;
+    if (dirty) flash(`The scene's height is now ${CAMERA.h} (it was ${oldH}): save to keep it.`);
     sel = null;
     try { localStorage.setItem('ak-editor-scene', id); } catch { /* fine */ }
     fitView();
     renderAll();
   } catch (e) {
-    flash('Не се отвори: ' + e.message, true);
+    flash('Did not open: ' + e.message, true);
   }
 }
 function newScene(copy = false) {
-  if (dirty && !confirm('Има незапазени промени в тази сцена. Да ги загубя ли?')) return;
+  if (dirty && !confirm('This scene has unsaved changes. Discard them?')) return;
   stopPlay();
   stopSettle();
-  const next = copy ? { ...JSON.parse(snapshot()), id: null, name: scene.name + ' (копие)' } : blankScene();
+  const next = copy ? { ...JSON.parse(snapshot()), id: null, name: scene.name + ' (copy)' } : blankScene();
   if (!copy && library.backgrounds.length) next.background = library.backgrounds[library.backgrounds.length - 1].id;
   scene = next;
   undoStack.length = 0;
@@ -1899,7 +2782,7 @@ function newScene(copy = false) {
 }
 async function deleteScene() {
   if (!scene.id) { newScene(); return; }
-  if (!confirm(`Да изтрия ли сцената „${scene.name}“? Това не може да се върне.`)) return;
+  if (!confirm(`Delete the scene "${scene.name}"? This cannot be undone.`)) return;
   await api('DELETE', 'scenes/' + scene.id);
   sceneList = await api('GET', 'scenes');
   if (levelOrder.includes(scene.id)) saveLevels();      // levels() leaves the deleted one out
@@ -1913,8 +2796,8 @@ function canvasH() { return canvas.clientHeight; }
 function fitView() {
   const cw = canvasW() || 800;
   const ch = canvasH() || 500;
-  const top = 84;
-  const bottom = 58;
+  const top = 60;      // under the bars at the top
+  const bottom = 64;   // the events, goals and tasks buttons under the scene
   view.z = Math.min((cw - 48) / scene.w, (ch - top - bottom) / scene.h);
   view.x = scene.w / 2 - cw / 2 / view.z;
   view.y = scene.h / 2 - (top + (ch - top - bottom) / 2) / view.z;
@@ -1998,10 +2881,9 @@ function setTool(t) {
   draft = null;
   for (const b of $$('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   const tips = {
-    select: 'Клик избира, влаченето мести. Влачи празно място, за да местиш изгледа; колелцето или два пръста също местят, ⌘ + колелце (или щипване) увеличава.',
-    line: 'Земя: клик слага точка, влаченето рисува свободно. Двоен клик или Enter завършва, Backspace маха последната точка, Esc отказва.',
+    line: 'Ground: click places a point, dragging draws freely. Double click or Enter finishes, Backspace removes the last point, Esc cancels.',
   };
-  help.textContent = tips[t];
+  help.textContent = tips[t] || '';
 }
 for (const b of $$('[data-tool]')) b.addEventListener('click', () => setTool(/** @type {string} */ (b.dataset.tool)));
 
@@ -2067,6 +2949,16 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
+  // a control's icon
+  const ctl = controlAt(pt);
+  if (ctl) {
+    if (sel?.kind !== 'control' || sel.id !== ctl.id) select({ kind: 'control', id: ctl.id });
+    pushUndo();
+    const own = /** @type {any} */ (ownControl(ctl.id));
+    const at = controlSpot(own);
+    drag = { type: 'control', c: own, dx: pt.x - at.x, dy: pt.y - at.y };
+    return;
+  }
   // the places of the tasks (only while their tab is open)
   const spot = tasksEditable() ? placeHit(pt, tol) : null;
   if (spot) {
@@ -2104,7 +2996,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   // the kitten's start
   const k = scene.kitten;
-  if (Math.hypot(pt.x - k.x, pt.y - k.y) < 30 * k.size + tol) {
+  if (Math.hypot(pt.x - k.x, pt.y - k.y) < 30 * playerSize() + tol) {
     select({ kind: 'kitten' });
     pushUndo();
     drag = { type: 'kitten', dx: pt.x - k.x, dy: pt.y - k.y };
@@ -2185,6 +3077,9 @@ canvas.addEventListener('pointermove', (e) => {
     overlayDrag(drag, { x: pt.x - c0.x, y: pt.y - c0.y });
   } else if (drag.type === 'camera-move') {
     setCamera({ x: pt.x - drag.dx, y: pt.y - drag.dy });
+  } else if (drag.type === 'control') {
+    drag.c.x = Math.round(pt.x - drag.dx);
+    drag.c.y = Math.round(pt.y - drag.dy);
   } else if (drag.type === 'place') {
     drag.spot.x = Math.round(clamp(pt.x - drag.dx, 0, scene.w));
     drag.spot.y = Math.round(clamp(pt.y - drag.dy, 0, scene.h));
@@ -2240,7 +3135,7 @@ function nearestSpan(s, pt) {
 }
 function deletePoint(s, i) {
   const min = s.kind === 'shape' ? 3 : 2;
-  if (s.points.length <= min) { flash(`Нужни са поне ${min} точки`, true); return; }
+  if (s.points.length <= min) { flash(`At least ${min} points are needed`, true); return; }
   pushUndo();
   s.points.splice(i, 1);
   renderPanel();
@@ -2268,11 +3163,21 @@ stage.addEventListener('drop', (e) => {
   if (mode !== 'edit') return;
   e.preventDefault();
   const pt = stagePoint(e);
+  const ck = e.dataTransfer?.getData('text/x-control');
+  if (ck) { placeControl(ck, pt.x, pt.y); return; }
   const cid = e.dataTransfer?.getData('text/x-character');
   if (cid) { const ch = library.characters.find((x) => x.id === cid); if (ch) placeCharacter(ch, pt.x, pt.y); return; }
   const id = e.dataTransfer?.getData('text/x-item');
   if (id) { const it = library.items.find((x) => x.id === id); if (it) placeItem(it, pt.x, pt.y); return; }
-  if (e.dataTransfer?.files.length) addPictures(e.dataTransfer.files, 'item', { x: pt.x, y: pt.y });
+  const oid = e.dataTransfer?.getData('text/x-overlay');
+  if (oid) {
+    // overlays are on the camera: where it falls on the camera frame, in its pixels
+    const it = library.overlayItems.find((x) => x.id === oid);
+    const c = cameraOf();
+    if (it) addOverlay(it, { x: pt.x - c.x, y: pt.y - c.y });
+    return;
+  }
+  if (e.dataTransfer?.files.length) addPictures(e.dataTransfer.files, { x: pt.x, y: pt.y });
 });
 
 // ---------------------------------------------------------------- settling: placed things fall by themselves
@@ -2284,7 +3189,7 @@ let settleQuiet = 0;
 function startSettle() {
   if (!opts.gravity || mode !== 'edit') return;
   if (!scene.placed.some((p) => p.interactive !== false && !p.bonus && holdOf(p, itemOf(p)) !== 'static')) return;
-  try { settleSim = buildWorld(pl, scene, library, { kitten: false }); settleT = 0; settleQuiet = 0; settleMoved = false; } catch (e) { flash('Физиката не тръгна: ' + e.message, true); return; }
+  try { settleSim = buildWorld(pl, scene, library, { kitten: false }); settleT = 0; settleQuiet = 0; settleMoved = false; } catch (e) { flash('Physics did not start: ' + e.message, true); return; }
   // as at the start of play: things hidden at the start are not there, so nothing comes to rest on them
   for (const { body, placed } of settleSim.bodies) if (placed.hidden) body.setActive(false);
 }
@@ -2367,6 +3272,7 @@ function startFlow() {
     bonuses: () => s?.kitten?.bonus.size || 0,
     bonusTotal: s?.bonuses || 0,
     won: (id) => !!s?.kitten?.won.has(id),
+    kitten: () => s?.kitten?.key,
   });
   taskRun = null;
   taskJumpNow = null;
@@ -2384,6 +3290,9 @@ function startTasks() {
 function runTasks() {
   if (!taskRun) return;
   const outs = taskRun.out.splice(0);
+  // a task for one kitten: that one is moved while it runs
+  const forKitten = taskRun.task?.kitten;
+  if (forKitten) pickKittenByKey(forKitten);
   if (outs.some((o) => o.type === 'act')) bubbles = [];
   for (const o of outs) {
     if (o.type === 'act') act(o.who, o.state, o.args);
@@ -2416,6 +3325,7 @@ function runFlow() {
     else if (o.type === 'show') setShown(o.target, o.visible);
     else if (o.type === 'tasks') startTasks();
     else if (o.type === 'done') finishLevel();
+    else if (o.type === 'fail') failLevel();
   }
 }
 function act(whoId, state, args) {
@@ -2460,14 +3370,80 @@ function finishLevel() {
   sim.done = true;
   setTimeout(() => sim?.done && showDone(), 900);
 }
+/** "Level failed" in the events: the fail window. */
+function failLevel() {
+  if (!sim || sim.done) return;
+  sim.done = true;
+  setTimeout(() => { if (!sim?.done) return; sfx('lost'); $('[data-fail]').hidden = false; }, 900);
+}
+// "the kitten comes near": the zones the flow waits for now, and which of them the kitten is in
+let nearInside = new Set();
+let nearWait = null;
+/** Where a placed thing (as it is now, falling or not) or a character is, in scene pixels. */
+function whereIs(id) {
+  const b = sim?.bodies.find((x) => x.placed.id === id);
+  if (b) { const p = b.body.getPosition(); return { x: p.x * PPM, y: p.y * PPM }; }
+  const a = scene.characters.find((x) => x.id === id);
+  return a ? { x: a.x, y: a.y } : null;
+}
+/** Tells the flow when the kitten steps into a zone it waits for; stepping out and in again tells it again. */
+function stepNear() {
+  if (flow.waiting !== nearWait) { nearWait = flow.waiting; nearInside = new Set(); }
+  if (!sim?.kitten || !nearWait) return;
+  for (const k of sim.kittens) {
+    const p = k.pos();
+    for (const b of nearWait.branches) {
+      const e = b.event;
+      if (e?.kind !== 'near' || !e.id || hiddenIds.has(e.id) || (e.kitten && e.kitten !== k.key)) continue;
+      const at = whereIs(e.id);
+      const r = e.r ?? NEAR_R;
+      const key = k.key + '/' + e.id + '/' + r;
+      if (at && Math.hypot(p.x - at.x, p.y - at.y) <= r) {
+        if (!nearInside.has(key)) { nearInside.add(key); flow.handle({ type: 'near', id: e.id, r, who: k.key }); }
+      } else nearInside.delete(key);
+    }
+  }
+}
+/** Every "near" zone in the scene's flow, to draw them while editing. */
+function nearEvents(n, out = []) {
+  if (!n) return out;
+  if (n.type === 'wait') for (const b of n.branches || []) { if (b.event?.kind === 'near' && b.event.id) out.push(b.event); nearEvents(b.next, out); }
+  else if (n.type === 'if') { nearEvents(n.yes, out); nearEvents(n.no, out); }
+  else nearEvents(n.next, out);
+  return out;
+}
+/** The near zones as dashed circles: where the kitten has to come. */
+function drawNearZones() {
+  for (const e of nearEvents(scene.flow)) {
+    const t = scene.placed.find((p) => p.id === e.id) || scene.characters.find((a) => a.id === e.id);
+    if (!t) continue;
+    ctx.save();
+    ctx.setLineDash([8 / T.z, 6 / T.z]);
+    ctx.lineWidth = 2 / T.z;
+    ctx.strokeStyle = 'rgba(75,50,255,.6)';
+    ctx.fillStyle = 'rgba(75,50,255,.05)';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, e.r ?? NEAR_R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = `${12 / T.z}px Inter, system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(75,50,255,.9)';
+    ctx.textAlign = 'center';
+    ctx.fillText('kitten comes near', t.x, t.y - (e.r ?? NEAR_R) - 6 / T.z);
+    ctx.restore();
+  }
+}
+
 /** The flow hears about the level: goals, misses, breaks, bonuses; and its time goes on. */
 function stepFlow(dt, events) {
   if (!flow) return;
   for (const ev of events) {
-    if (ev.type === 'success') flow.handle({ type: 'goal', id: ev.id });
-    else if (ev.type === 'break') flow.handle({ type: 'break', id: ev.id, item: scene.placed.find((p) => p.id === ev.id)?.item });
-    else if ((ev.type === 'miss' && !taskRun) || ev.type === 'bonus') flow.handle({ type: ev.type, id: ev.id });   // the tasks' own jumps are not misses
+    if (ev.type === 'success') flow.handle({ type: 'goal', id: ev.id, who: ev.who });
+    else if (ev.type === 'break' || ev.type === 'touch') flow.handle({ type: ev.type, id: ev.id, item: scene.placed.find((p) => p.id === ev.id)?.item, who: ev.who });
+    else if ((ev.type === 'miss' && !taskRun) || ev.type === 'bonus') flow.handle({ type: ev.type, id: ev.id, who: ev.who });   // the tasks' own jumps are not misses
   }
+  stepNear();
   flow.tick(dt);
   runFlow();
   for (const [id, ps] of playStates) {
@@ -2487,7 +3463,7 @@ function startPlay() {
   renderSoundButton();
   startMusic();
   setPlayButton(true);
-  help.textContent = 'Играеш: дърпай лапичката по дъгата вляво (горе са големите ъгли, долу малките) и я пусни: котето скача. Клик върху котето го гали. P или Esc спира.';
+  help.textContent = 'Playing: drag the paw along the arc on the left (big angles at the top, small at the bottom) and let go: the kitten jumps. Clicking the kitten pets it. P or Esc stops.';
 }
 function stopPlay() {
   if (mode !== 'play') return;
@@ -2497,6 +3473,7 @@ function stopPlay() {
   playPan = null;
   stopMusic();
   $('[data-done]').hidden = true;
+  $('[data-fail]').hidden = true;
   $('[data-stats]').hidden = true;
   mode = 'edit';
   $('[data-app]').classList.remove('playing');
@@ -2506,16 +3483,35 @@ function stopPlay() {
 function setPlayButton(on) {
   const b = $('[data-act=play]');
   b.classList.toggle('on', on);
-  b.dataset.tip = on ? 'Спри (P или Esc)' : 'Играй с котето (P)';
-  b.innerHTML = ICONS[on ? 'square' : 'play'];
+  b.dataset.tip = on ? 'Stop (P or Esc)' : 'Play with the kitten (P)';
+  const pic = on && hud().btnStop;
+  b.classList.toggle('hud-pic', !!pic);
+  b.innerHTML = pic ? `<img src="${dataUrl(pic)}" alt="">` : ICONS[on ? 'square' : 'play'];
 }
 /** The level from the start: the world built again (broken things whole, stars not won), the camera on its frame. */
 function buildLevel() {
-  try { sim = buildWorld(pl, scene, library); } catch (e) { flash('Физиката не тръгна: ' + e.message, true); return false; }
+  const pc = playerChar();
+  // the controllable characters in the scene are kittens too: at their feet, their body's middle a radius up
+  const actors = playingActors();
+  const others = actors.map((a) => {
+    const ch = /** @type {any} */ (charOf(a));
+    const size = ((ch.size || KITTEN_W) / KITTEN_W) * (a.scale || 1);
+    return { x: a.x, y: a.y - 28 * size - 1, size, weight: ch.weight, bounce: ch.bounce, friction: ch.friction };
+  });
+  try { sim = buildWorld(pl, scene, library, { player: { size: playerSize(), weight: pc?.weight, bounce: pc?.bounce }, others }); } catch (e) { flash('Physics did not start: ' + e.message, true); return false; }
+  // each kitten knows its character and its size in this scene, for drawing it and for its jump
+  sim.kittens.forEach((k, i) => {
+    const a = i ? actors[i - 1] : null;
+    Object.assign(k, { ch: a ? charOf(a) : pc, drawScale: a ? a.scale || 1 : scene.kitten.size || 1, actor: a?.id || null, key: a ? a.id : '@start' });
+    if (a?.flip) k.face = -1;
+  });
+  activeKitten = 0;
+  renderPlayers();
   bits = [];
   aim = null;
   Object.assign(cam, cameraOf(), { follow: false, free: false });
   $('[data-done]').hidden = true;
+  $('[data-fail]').hidden = true;
   startFlow();
   renderStars();
   return true;
@@ -2541,15 +3537,14 @@ function renderStars() {
   const states = k.inOrder
     ? k.goals.map((id) => (k.won.has(id) ? ' on' : k.lost.has(id) ? ' lost' : id === cur ? ' now' : ''))
     : k.goals.map((_, i) => (i < won ? ' on' : ''));
-  states.forEach((st, i) => box.append(h('span', { class: 'st' + st + (i === need - 1 && need < total ? ' need' : '') }, '★')));
+  states.forEach((st, i) => { const el = starEl(st); if (i === need - 1 && need < total) el.classList.add('need'); box.append(el); });
   $('[data-stars]').textContent = `${won} / ${total}` + (need < total ? ` · нужни ${need}` : '');
 }
 function showDone() {
   sfx('win');
   const { total } = sim.stars;
   const won = sim.kitten.won.size;
-  $('[data-done-stars]').textContent = '★'.repeat(won) + '☆'.repeat(Math.max(0, total - won));
-  $('[data-done-bonus]').textContent = sim.bonuses ? `◆ ${sim.kitten.bonus.size} от ${sim.bonuses} бонуса` : '';
+  fillDone(won, total, sim.kitten.bonus.size, sim.bonuses);
   const next = levels()[levels().indexOf(scene.id) + 1];
   const nextBtn = $('[data-act=next]');
   nextBtn.hidden = !next;
@@ -2569,7 +3564,7 @@ const PAW = { reach: 40, shift: 20, travel: 150, knob: 39, thin: 6, thick: 36 };
 /** Where the paw stays between jumps (degrees). */
 let pawAngle = 45;
 /** How fast the kitten jumps (m/s): the player sets only the angle, the level sets the strength. */
-function jumpSpeed() { return scene.jumpSpeed ?? 9; }
+function jumpSpeed() { return (sim?.kitten?.ch || playerChar())?.jump ?? scene.jumpSpeed ?? 9; }
 /** The arc in canvas CSS pixels: its centre and radius, the largest turn either way (radians) and CSS pixels per phone point. */
 function pawArc() {
   const k = (cam.h * T.z) / PHONE.h;
@@ -2621,6 +3616,15 @@ function drawPaw(dpr) {
   fade.addColorStop(1, 'rgba(255,255,255,.06)');
   ctx.fillStyle = fade;
   ctx.fill();
+  const pawPic = img(hud().paw);
+  if (pawPic) {
+    const w = r * 2.2;
+    const hh = (w * pawPic.naturalHeight) / pawPic.naturalWidth;
+    ctx.shadowColor = 'transparent';
+    ctx.drawImage(pawPic, x - w / 2, y - hh / 2, w, hh);
+    ctx.restore();
+    return;
+  }
   // the button floats over the scene: a soft dark spot under it and a drop shadow
   ctx.save();
   ctx.filter = `blur(${5 * k}px)`;
@@ -2679,8 +3683,9 @@ function playPointerDown(e) {
   const pt = stagePoint(e);
   // the paw, or anywhere along its arc: drag it up for bigger angles, down for smaller; letting go jumps
   const paw = pawAt(pawAngle);
-  const onKnob = Math.hypot(pt.sx - paw.x, pt.sy - paw.y) < PAW.knob * paw.k * 1.4;
-  const onArc = Math.abs(Math.hypot(pt.sx - paw.cx, pt.sy - paw.cy) - paw.r) < 18 * paw.k && Math.abs(Math.atan2(paw.cy - pt.sy, pt.sx - paw.cx)) < paw.max + 0.15;
+  const hasPaw = !!controlOf('paw');
+  const onKnob = hasPaw && Math.hypot(pt.sx - paw.x, pt.sy - paw.y) < PAW.knob * paw.k * 1.4;
+  const onArc = hasPaw && Math.abs(Math.hypot(pt.sx - paw.cx, pt.sy - paw.cy) - paw.r) < 18 * paw.k && Math.abs(Math.atan2(paw.cy - pt.sy, pt.sx - paw.cx)) < paw.max + 0.15;
   if (onKnob || onArc) {
     aim = { angle: onKnob ? pawAngle : angleAt(pt.sx, pt.sy) };
     canvas.setPointerCapture(e.pointerId);
@@ -2722,7 +3727,8 @@ function playClick(pt) {
   }
   const p = k.pos();
   if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); sfx('wake'); return; }
-  if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) k.pet();
+  if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) { k.pet(); return; }
+  laserJump(k, pt);
 }
 function playPointerMove(e) {
   const pt = stagePoint(e);
@@ -2748,8 +3754,68 @@ function playPointerUp() {
   pawAngle = aim.angle;
   aim = null;
   // while there are tasks the paw answers the helper; the helper moves the kitten
-  if (taskRun) { if (taskRun.phase === 'answer') sfx(taskRun.answer(pawAngle) ? 'right' : 'wrong'); runTasks(); return; }
+  answerOrJump(k, controlOf('paw'));
+}
+/** A control's jump at the paw's angle; while the tasks run, an answer (only from a control used for tasks). */
+function answerOrJump(k, c) {
+  if (taskRun) {
+    if (!c?.tasks) return;
+    if (taskRun.phase === 'answer') sfx(taskRun.answer(pawAngle) ? 'right' : 'wrong');
+    runTasks();
+    return;
+  }
   k.jumpAt(pawAngle, jumpSpeed());
+}
+/** The arrow keys while playing: ← and → held walk the kitten, the jump key jumps at the control's angle the way it faces. */
+const keysHeld = { left: false, right: false };
+function playKey(e) {
+  const c = /** @type {any} */ (controlOf('keys'));
+  const k = /** @type {any} */ (sim?.kitten);
+  if (!c || !k) return false;
+  if (e.key === 'ArrowLeft') keysHeld.left = true;
+  else if (e.key === 'ArrowRight') keysHeld.right = true;
+  else if (e.key === (c.jumpKey ?? ' ')) {
+    if (!e.repeat && !taskRun) { const a = c.jumpAngle ?? 60; k.jumpAt(k.face > 0 ? a : 180 - a, jumpSpeed()); }
+  } else return false;
+  return true;
+}
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft') keysHeld.left = false;
+  if (e.key === 'ArrowRight') keysHeld.right = false;
+});
+window.addEventListener('blur', () => { keysHeld.left = keysHeld.right = false; });
+/** The laser: a tap on the scene; the kitten jumps to land there, like to a task point. */
+let laserMark = null;
+function laserJump(k, pt) {
+  const c = /** @type {any} */ (controlOf('laser'));
+  if (!c || taskRun) return false;
+  const p = k.pos();
+  const dx = (pt.x - p.x) / PPM;
+  const up = (p.y - (pt.y - k.R)) / PPM;
+  const j = solveJump(dx >= 0 ? 60 : 120, dx, up, scene.gravity ?? 14, [5, 175], c.reach !== false ? jumpSpeed() : 22);
+  if (c.showPoint !== false) laserMark = { x: pt.x, y: pt.y, t: playTime, ok: !!j };
+  if (j) k.jumpAt(j.angle, j.speed);
+  else sfx('miss');
+  return true;
+}
+/** Where the laser was tapped: a red point with a ring, fading. */
+function drawLaserMark() {
+  if (!laserMark) return;
+  const age = playTime - laserMark.t;
+  if (age > 0.9) { laserMark = null; return; }
+  const f = 1 - age / 0.9;
+  ctx.save();
+  ctx.globalAlpha = f;
+  ctx.fillStyle = laserMark.ok ? '#ff2d55' : '#999';
+  ctx.beginPath();
+  ctx.arc(laserMark.x, laserMark.y, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(laserMark.x, laserMark.y, 8 + age * 30, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function stepPlay(dt) {
@@ -2757,10 +3823,12 @@ function stepPlay(dt) {
   const k = sim.kitten;
   const steps = Math.max(1, Math.round(dt * 120));
   for (let i = 0; i < steps; i++) {
-    k.step(1 / 120);
+    const run = controlOf('keys') && !taskRun ? (keysHeld.right ? 1 : 0) - (keysHeld.left ? 1 : 0) : 0;
+    k.step(1 / 120, { run });
+    for (const kk of sim.kittens) if (kk !== k) kk.step(1 / 120, {}, false);
     sim.update(1 / 120);
   }
-  const events = k.events.splice(0);
+  const events = sim.kittens.flatMap((kk) => kk.events.splice(0).map((ev) => ({ ...ev, who: kk.key })));
   stepFlow(dt, events);
   stepTasks();
   for (const ev of events) {
@@ -2813,16 +3881,314 @@ function burst(kind, x, y, n) {
 // ---------------------------------------------------------------- drawing
 let time = 0;
 const zoomEl = $('[data-zoom]');
+// Distances are in metres from the scene: minus behind it, plus in front of it, towards the camera. The camera is
+// CAMERA_M in front of the scene, so a thing dist metres away moves CAMERA_M / (CAMERA_M - dist) as fast as the scene:
+// 18 m behind about a tenth (the sky), 3 m behind 0.4, half a metre in front 1.33.
+const CAMERA_M = 2;
+const NEAREST_M = 1.5;                  // nearer than that, a thing would rush past
+const depthAt = (dist) => CAMERA_M / (CAMERA_M - Math.min(dist, NEAREST_M));
+const distAt = (d) => CAMERA_M * (1 - 1 / d);
+/** A distance as the editor writes it: "−3 m", "+0.4 m". */
+const metres = (dist) => `${dist > 0 ? '+' : dist < 0 ? '−' : ''}${round(Math.abs(dist), 2)} m`;
+/** A distance rounded to what a hand can set: finer near the scene. */
+const roundDist = (dist) => { const s = Math.abs(dist) < 2 ? 0.05 : Math.abs(dist) < 10 ? 0.5 : 1; return round(Math.round(dist / s) * s, 2); };
+
+/** How far depth d moves a thing at x while playing. 1 is the scene itself; less is farther away and moves slower,
+ *  more is nearer and moves faster. Sideways it is exactly where it was placed when the camera is centred on it;
+ *  up and down, when the camera is as high as its start frame (so a pot on the floor stays on the floor). */
+function parallax(d, x) {
+  if (d === 1) return { x: 0, y: 0 };
+  if (mode === 'play') return { x: (cam.x + cam.w / 2 - x) * (1 - d), y: (cam.y - cameraOf().y) * (1 - d) };
+  // editing: everything is where it was placed, unless the camera is being moved in the view from above
+  return { x: depthPreview ? (depthPreview.x - x) * (1 - d) : 0, y: 0 };
+}
+
+// ---------------------------------------------------------------- the view from above: how far everything is
+// Top to bottom: as far as the sky (depth 0), the scene (1: the kitten and the physics), near the camera (DEPTH_NEAR).
+// A thing's depth is how fast it moves compared with the scene; up here that is how far away it is.
+const depthBox = $('[data-depth]');
+const depthCanvas = /** @type {HTMLCanvasElement} */ ($('[data-depth-canvas]'));
+const dctx = /** @type {CanvasRenderingContext2D} */ (depthCanvas.getContext('2d'));
+const DEPTH_NEAR = 2;
+/** The camera moved by hand in the view from above: its middle, in scene pixels (the scene shows the parallax for it). */
+/** @type {null | { x: number }} */
+let depthPreview = null;
+/** @type {null | { row: any, dy: number } | { camera: true }} */
+let depthDrag = null;
+
+function toggleDepthView(on = depthBox.hidden) {
+  depthBox.hidden = !on;
+  depthDock.classList.toggle('open', on);
+  try { localStorage.setItem('ak-editor-topview', on ? '1' : ''); } catch { /* fine */ }
+  depthPreview = null;
+  depthDrag = null;
+  // open next to the scene's name, it goes up over the room above the scene; not enough room: the scene moves down
+  if (on && !topViewAt && mode !== 'play') {
+    const room = -view.y * view.z;                       // the scene's top on the screen
+    const need = 52 + depthBox.offsetHeight + 8 + 34;    // under the bars: the panel, 8 px, then the name's row
+    if (room < need) { view.y = -need / view.z; view.touched = true; }
+  }
+}
+const depthDock = $('[data-depth-dock]');
+/** Where the top view's button was dragged to (its top left, in the stage's pixels); null: next to the scene's name. */
+let topViewAt = null;
+try { topViewAt = JSON.parse(localStorage.getItem('ak-editor-topview-at') || 'null'); } catch { /* none */ }
+function placeTopView() {
+  depthDock.style.setProperty('--dock-w', Math.round(CAMERA.w * T.z) + 'px');
+  const x = topViewAt ? topViewAt.x : Math.max(8, -T.x * T.z) + sceneLabel.offsetWidth + 8;
+  const y = topViewAt ? topViewAt.y : Math.max(52, -T.y * T.z - 34) + 2;   // level with the name
+  depthDock.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;   // the panel opens above it (CSS)
+}
+// dragged by its button or its head; a click that did not move opens or closes it
+{
+  const head = $('[data-depth-head]');
+  let drag = null;
+  let moved = false;
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const r = depthDock.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY };
+    moved = false;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag || (!moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4)) return;
+    moved = true;
+    const s = $('[data-stage]').getBoundingClientRect();
+    topViewAt = { x: clamp(Math.round(e.clientX - s.left - drag.dx), 0, s.width - 60), y: clamp(Math.round(e.clientY - s.top - drag.dy), 0, s.height - 30) };
+    placeTopView();
+  });
+  window.addEventListener('pointerup', () => {
+    if (drag && moved) try { localStorage.setItem('ak-editor-topview-at', JSON.stringify(topViewAt)); } catch { /* fine */ }
+    drag = null;
+  });
+  // the click after a drag does not toggle it
+  head.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); moved = false; } }, true);
+  head.addEventListener('dblclick', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).closest('button')) return;
+    topViewAt = null;
+    try { localStorage.removeItem('ak-editor-topview-at'); } catch { /* fine */ }
+    placeTopView();
+  });
+  // open again if it was open last time, like the panels under the scene
+  try { if (localStorage.getItem('ak-editor-topview')) toggleDepthView(true); } catch { /* fine */ }
+}
+/** Where things are drawn in the view from above, in its CSS pixels. */
+function depthGeom() {
+  const w = depthCanvas.clientWidth;
+  const hh = depthCanvas.clientHeight;
+  const L = 74, R = 16, T = 14, B = 34;
+  // across, it lines up with the scene under it: the same zoom and pan, so each bar is right above its picture and the
+  // camera right above the camera's frame
+  const off = canvas.getBoundingClientRect().left - depthCanvas.getBoundingClientRect().left;
+  return {
+    w, h: hh, L, R, T, B,
+    sx: (x) => off + (x - view.x) * view.z,   // the edit view's zoom and pan (the top view is only open while editing)
+    xOf: (px) => (px - off) / view.z + view.x,
+    y: (d) => T + (d / DEPTH_NEAR) * (hh - T - B),
+    dOf: (py) => ((py - T) / (hh - T - B)) * DEPTH_NEAR,
+    camY: hh - B + 18,
+  };
+}
+/** What the view from above shows as bars: the scene's levels and the decorations; the others are in the scene itself. */
+function depthRows() {
+  const rows = (scene.layers || []).map((l) => ({
+    key: 'lay-dist', kind: 'layer', dist: l.dist, d: depthAt(l.dist), x0: 0, x1: scene.w, zero: false,
+    name: library.backgrounds.find((b) => b.id === l.background)?.name || 'level',
+    set: (v) => { l.dist = v; }, pick: () => select({ kind: 'scene' }), on: false,
+  }));
+  for (const p of scene.placed) {
+    if (p.interactive !== false) continue;
+    const it = itemOf(p);
+    const half = it ? (it.size * (p.scale || 1)) / 2 : 20;
+    rows.push({
+      key: 'dist' + p.id, kind: 'placed', dist: p.dist ?? 0, d: depthOf(p), x0: p.x - half, x1: p.x + half, zero: true,
+      name: it?.name || 'decor',
+      set: (v) => { if (v === 0) delete p.dist; else p.dist = v; }, pick: () => select({ kind: 'placed', id: p.id }),
+      on: sel?.kind === 'placed' && sel.id === p.id,
+    });
+  }
+  return rows;
+}
+/** The camera's middle in the view from above: moved by hand, or where the level starts. */
+const depthCamX = () => depthPreview?.x ?? cameraOf().x + CAMERA.w / 2;
+
+function drawDepthView() {
+  const dpr = window.devicePixelRatio || 1;
+  const g = depthGeom();
+  if (depthCanvas.width !== Math.round(g.w * dpr) || depthCanvas.height !== Math.round(g.h * dpr)) {
+    depthCanvas.width = Math.round(g.w * dpr);
+    depthCanvas.height = Math.round(g.h * dpr);
+  }
+  const c = dctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sky = c.createLinearGradient(0, g.T, 0, g.y(DEPTH_NEAR));
+  sky.addColorStop(0, '#dcefff');
+  sky.addColorStop(0.5, '#ffffff');
+  sky.addColorStop(1, '#fff3e6');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, g.w, g.h);
+  // what the camera sees: at depth d a strip CAMERA.w / d wide (far away, much wider)
+  const cx = depthCamX();
+  c.beginPath();
+  for (let py = g.T; py <= g.y(DEPTH_NEAR); py += 3) c.lineTo(g.sx(cx - CAMERA.w / 2 / Math.max(0.02, g.dOf(py))), py);
+  for (let py = g.y(DEPTH_NEAR); py >= g.T; py -= 3) c.lineTo(g.sx(cx + CAMERA.w / 2 / Math.max(0.02, g.dOf(py))), py);
+  c.closePath();
+  c.fillStyle = 'rgba(75,50,255,.07)';
+  c.fill();
+  c.setLineDash([4, 4]);
+  c.strokeStyle = 'rgba(75,50,255,.35)';
+  c.lineWidth = 1;
+  c.stroke();
+  c.setLineDash([]);
+  // the depths written on the left, the scene's line across
+  c.font = '11px Inter, system-ui, sans-serif';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#7b7f8e';
+  c.fillText('far ↑', 8, g.y(0.06));
+  c.fillText('near ↓', 8, g.y(DEPTH_NEAR - 0.06));
+  c.fillStyle = '#16161d';
+  c.fillText('the scene', 8, g.y(1));
+  c.strokeStyle = '#16161d';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(g.sx(0), g.y(1));
+  c.lineTo(g.sx(scene.w), g.y(1));
+  c.stroke();
+  // what the camera's frame covers on the scene's line: right above the frame drawn on the scene under this view
+  c.strokeStyle = '#4b32ff';
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(g.sx(cx - CAMERA.w / 2), g.y(1));
+  c.lineTo(g.sx(cx + CAMERA.w / 2), g.y(1));
+  c.stroke();
+  c.fillStyle = '#4b32ff';
+  c.fillText('camera frame', g.sx(cx - CAMERA.w / 2) + 4, g.y(1) + 12);
+  // the things with physics are always in the scene: small marks on its line
+  c.fillStyle = 'rgba(22,22,29,.45)';
+  for (const p of scene.placed) if (p.interactive !== false) c.fillRect(g.sx(p.x) - 1, g.y(1) - 5, 2, 10);
+  // the bars, far ones first; the main background is the scene's line itself
+  const rows = depthRows().sort((a, b) => a.d - b.d);
+  for (const r of rows) {
+    const y = g.y(r.d);
+    const x0 = g.sx(r.x0);
+    const x1 = Math.max(x0 + 6, g.sx(r.x1));
+    c.fillStyle = r.kind === 'layer' ? (r.d < 1 ? 'rgba(88,160,230,.55)' : 'rgba(245,180,90,.55)') : r.d < 1 ? 'rgba(25,195,125,.6)' : 'rgba(245,140,60,.7)';
+    c.beginPath();
+    c.roundRect(x0, y - 5, x1 - x0, 10, 5);
+    c.fill();
+    if (r.on) { c.strokeStyle = '#4b32ff'; c.lineWidth = 2; c.stroke(); }
+    c.fillStyle = '#16161d';
+    c.fillText(`${r.name}  ${metres(r.dist)}  ×${r.d.toFixed(2)}`, Math.max(g.L, x0) + 4, y - 12);
+  }
+  // the camera: drag it sideways to see the parallax in the scene
+  c.fillStyle = depthPreview ? '#4b32ff' : '#16161d';
+  c.beginPath();
+  c.moveTo(g.sx(cx), g.camY - 10);
+  c.lineTo(g.sx(cx) - 11, g.camY + 6);
+  c.lineTo(g.sx(cx) + 11, g.camY + 6);
+  c.closePath();
+  c.fill();
+  c.fillStyle = '#7b7f8e';
+  c.fillText('camera', g.sx(cx) + 16, g.camY);
+}
+
+function depthPoint(e) {
+  const r = depthCanvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+depthCanvas.addEventListener('pointerdown', (e) => {
+  const g = depthGeom();
+  const pt = depthPoint(e);
+  depthCanvas.setPointerCapture(e.pointerId);
+  if (Math.abs(pt.x - g.sx(depthCamX())) < 16 && Math.abs(pt.y - g.camY) < 16) {
+    depthDrag = { camera: true };
+    return;
+  }
+  // the nearest bar under the pointer; a decoration before a layer, since it is the smaller one
+  const hits = depthRows().filter((r) => pt.x >= g.sx(r.x0) - 6 && pt.x <= Math.max(g.sx(r.x0) + 6, g.sx(r.x1)) + 6 && Math.abs(pt.y - g.y(r.d)) < 10);
+  const row = hits.sort((a, b) => (a.kind === 'placed' ? 0 : 1) - (b.kind === 'placed' ? 0 : 1) || Math.abs(pt.y - g.y(a.d)) - Math.abs(pt.y - g.y(b.d)))[0];
+  if (!row) return;
+  row.pick();
+  depthDrag = { row, dy: pt.y - g.y(row.d) };
+});
+depthCanvas.addEventListener('pointermove', (e) => {
+  if (!depthDrag) return;
+  const g = depthGeom();
+  const pt = depthPoint(e);
+  if ('camera' in depthDrag) {
+    const lo = Math.min(CAMERA.w / 2, scene.w / 2);
+    depthPreview = { x: clamp(g.xOf(pt.x), lo, Math.max(lo, scene.w - CAMERA.w / 2)) };
+    return;
+  }
+  const { row, dy } = depthDrag;
+  const dist = Math.min(NEAREST_M, roundDist(distAt(clamp(g.dOf(pt.y - dy), 0.02, DEPTH_NEAR))));
+  if ((dist === 0 && !row.zero) || dist === row.dist) return;
+  change(row.key, () => row.set(dist));
+  row.dist = dist;
+  row.d = depthAt(dist);
+});
+const endDepthDrag = () => {
+  if (!depthDrag) return;
+  const camera = 'camera' in depthDrag;
+  depthDrag = null;
+  if (camera) depthPreview = null; else renderPanel();
+};
+depthCanvas.addEventListener('pointerup', endDepthDrag);
+depthCanvas.addEventListener('pointercancel', endDepthDrag);
+/** A decoration's depth (things that take part in the physics are always in the scene, depth 1). */
+const depthOf = (p) => (p.interactive === false ? depthAt(p.dist ?? 0) : 1);
+/** The decorations behind the background (front: false) or in front of the kitten (front: true), farthest first. */
+function drawDepthDecor(front) {
+  const list = scene.placed.filter((p) => depthOf(p) !== 1 && depthOf(p) > 1 === front).sort((a, b) => depthOf(a) - depthOf(b));
+  for (const p of list) {
+    const it = itemOf(p);
+    if (!it || (mode === 'play' && hiddenIds.has(p.id))) continue;
+    const o = parallax(depthOf(p), p.x);
+    if (mode !== 'play' && p.hidden) ctx.globalAlpha = 0.4;
+    drawItemAt(it, p.x + o.x, p.y + o.y, rad(p.angle), p.scale || 1, p.flip);
+    ctx.globalAlpha = 1;
+  }
+}
+/** The background (level 0), and behind it the minus levels and the far decorations, seen through its windows. */
 function drawBackground() {
   ctx.fillStyle = scene.color || '#f7f8fc';
   ctx.fillRect(0, 0, scene.w, scene.h);
-  const b = library.backgrounds.find((x) => x.id === scene.background);
-  const im = b && img(b.image);
-  if (!b || !im) return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, scene.w, scene.h);
   ctx.clip();
+  drawLevels(false);
+  drawDepthDecor(false);
+  const b = library.backgrounds.find((x) => x.id === scene.background);
+  const im = b && img(b.image);
+  if (b && im) drawBackdrop(b, im);
+  ctx.restore();
+}
+/**
+ * The scene's levels behind the background (front: false) or in front of everything (front: true), far ones first.
+ * A level covers the scene; one behind moves less than the camera, so it always covers what the camera sees.
+ */
+function drawLevels(front) {
+  const list = (scene.layers || []).filter((l) => l.dist > 0 === front).sort((a, b) => a.dist - b.dist);
+  if (!list.length) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, scene.w, scene.h);
+  ctx.clip();
+  for (const l of list) {
+    const b = library.backgrounds.find((x) => x.id === l.background);
+    const im = b && img(b.image);
+    if (!im) continue;
+    const o = parallax(depthAt(l.dist), scene.w / 2);
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    drawBackdrop(b, im);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+/** A library background over the scene, as its settings say (cover, stretch, tile, natural size). */
+function drawBackdrop(b, im) {
   const ax = b.alignX ?? 0.5;
   const ay = b.alignY ?? 0.5;
   if (b.fit === 'stretch') ctx.drawImage(im, 0, 0, scene.w, scene.h);
@@ -2837,7 +4203,6 @@ function drawBackground() {
     const hh = b.h * s;
     ctx.drawImage(im, (scene.w - w) * ax, (scene.h - hh) * ay, w, hh);
   }
-  ctx.restore();
 }
 
 function drawItemAt(it, x, y, angleRad, scale, flip) {
@@ -3007,6 +4372,7 @@ function drawSolids(showAlways) {
     const closed = s.kind === 'shape';
     const pts = solidPoints(s);
     if (pts.length < 2) continue;
+    if (s.cloth && !closed && mode === 'edit') drawCloth(s, pts);
     const color = s.target ? '255,196,0' : '25,195,125';
     pathOf(pts, closed);
     if (closed) { ctx.fillStyle = `rgba(${color},${on ? 0.28 : 0.18})`; ctx.fill(); }
@@ -3029,24 +4395,162 @@ function drawSolids(showAlways) {
   }
 }
 
-function drawSprite(name, x, y, { size = 1, flip = 1, rot = 0, sx = 1, sy = 1, anchor = 'feet', alpha = 1 } = {}) {
-  const f = kitten.frames[name];
-  if (!f || !kitten.atlas.complete) return;
-  const s = size * (name.startsWith('big_') ? 0.6 : 1);
+/** A picture placed as a cloth: cut into narrow strips, one for each piece of the cloth, each turned with its piece. */
+function drawClothPicture(cl) {
+  const im = img(cl.item.image);
+  if (!im || hiddenIds.has(cl.placed.id)) return;
+  if (!cl.drape) { drawClothStrips(cl, im, im.naturalHeight, cl.thick); return; }
+  // the line as a band cut from the picture's top (seen where it hangs past the table), the hanging part over it
+  const band = Math.min(cl.thick, 12);
+  drawClothStrips(cl, im, (im.naturalHeight * band) / cl.thick, band);
+  drawDrape(cl, im);
+}
+/** The cloth's picture cut into narrow strips, one for each piece, each turned with it: the top srcH pixels, dstH high. */
+function drawClothStrips(cl, im, srcH, dstH) {
+  const iw = im.naturalWidth;
+  const total = cl.links.reduce((s, b) => s + b.getUserData().half * 2, 0);
+  const flip = !!cl.placed.flip;
+  let u = 0;                                      // where this piece's strip starts in the picture
+  for (const b of cl.links) {
+    const half = b.getUserData().half;
+    const sw = ((half * 2) / total) * iw;
+    const p = b.getPosition();
+    ctx.save();
+    ctx.translate(p.x * PPM, p.y * PPM);
+    ctx.rotate(b.getAngle());
+    if (flip) ctx.scale(-1, 1);
+    // a pixel longer at both ends, so no seam shows where the pieces bend
+    ctx.drawImage(im, flip ? iw - u - sw : u, 0, sw, srcH, -half - 1, -CLOTH_THICK / 2, half * 2 + 2, dstH);
+    ctx.restore();
+    u += sw;
+  }
+}
+
+/**
+ * A cloth with a hanging part: its picture stretched over the net, two triangles for each square of it. The top row is
+ * the cloth's line, lifted by half its thickness, so things stand on the picture's top edge.
+ */
+function drawDrape(cl, im) {
+  const iw = im.naturalWidth;
+  const ih = im.naturalHeight;
+  const { rows, gaps } = cl.drape;
+  const total = gaps.reduce((s, g) => s + g, 0) || 1;
+  const flip = !!cl.placed.flip;
+  const us = [0];
+  for (const g of gaps) us.push(us[us.length - 1] + (g / total) * iw);
+  const u = (c) => (flip ? iw - us[c] : us[c]);
+  const v = (r) => (r / (rows.length - 1)) * ih;
+  const at = (r, c) => (r ? rows[r][c] : { x: rows[0][c].x, y: rows[0][c].y - CLOTH_THICK / 2 });
+  const grow = 0.6 / T.z;                           // each triangle a hair bigger: no seams between them
+  const tri = (a, b, c) => {
+    const [s0, s1, s2] = [a, b, c].map(([r, k]) => [u(k), v(r)]);
+    const [d0, d1, d2] = [a, b, c].map(([r, k]) => at(r, k));
+    const den = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]);
+    if (Math.abs(den) < 1e-6) return;
+    const ma = ((d1.x - d0.x) * (s2[1] - s0[1]) - (d2.x - d0.x) * (s1[1] - s0[1])) / den;
+    const mc = ((d2.x - d0.x) * (s1[0] - s0[0]) - (d1.x - d0.x) * (s2[0] - s0[0])) / den;
+    const mb = ((d1.y - d0.y) * (s2[1] - s0[1]) - (d2.y - d0.y) * (s1[1] - s0[1])) / den;
+    const md = ((d2.y - d0.y) * (s1[0] - s0[0]) - (d1.y - d0.y) * (s2[0] - s0[0])) / den;
+    const cx = (d0.x + d1.x + d2.x) / 3;
+    const cy = (d0.y + d1.y + d2.y) / 3;
+    ctx.save();
+    ctx.beginPath();
+    for (const [i, d] of [d0, d1, d2].entries()) {
+      const dx = d.x - cx;
+      const dy = d.y - cy;
+      const l = Math.hypot(dx, dy) || 1;
+      (i ? ctx.lineTo : ctx.moveTo).call(ctx, d.x + (dx / l) * grow, d.y + (dy / l) * grow);
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.transform(ma, mb, mc, md, d0.x - ma * s0[0] - mc * s0[1], d0.y - mb * s0[0] - md * s0[1]);
+    ctx.drawImage(im, 0, 0);
+    ctx.restore();
+  };
+  for (let r = 0; r < rows.length - 1; r++) {
+    for (let c = 0; c < rows[0].length - 1; c++) {
+      tri([r, c], [r, c + 1], [r + 1, c]);
+      tri([r, c + 1], [r + 1, c + 1], [r + 1, c]);
+    }
+  }
+}
+
+/** The lifts' beam, wheels and rope, over the baskets: where each basket is now (playing) or where it is placed. */
+function drawLifts() {
+  for (const [a, b] of liftPairs(scene.placed)) {
+    const ia = itemOf(a);
+    const ib = itemOf(b);
+    if (!ia || !ib) continue;
+    const at = (p) => {
+      const x = mode === 'play' && sim ? sim.bodies.find((q) => q.placed === p) : null;
+      return x ? { x: x.body.getPosition().x * PPM, y: x.body.getPosition().y * PPM } : { x: p.x, y: p.y };
+    };
+    const A = at(a);
+    const B = at(b);
+    const ha = liftHook(ia, a, A.x, A.y);
+    const hb = liftHook(ib, b, B.x, B.y);
+    const top = a.pulley.top;
+    const R = 13;
+    const seg = (x0, y0, x1, y1) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+    ctx.save();
+    ctx.lineCap = 'round';
+    // the beam the wheels hang from
+    ctx.strokeStyle = '#5c3a22';
+    ctx.lineWidth = 9;
+    seg(Math.min(ha.x, hb.x) - R - 12, top - R - 12, Math.max(ha.x, hb.x) + R + 12, top - R - 12);
+    ctx.lineWidth = 4;
+    for (const h of [ha, hb]) seg(h.x, top - R - 12, h.x, top);
+    // the rope: up from one basket, over both wheels, down to the other
+    ctx.strokeStyle = '#8b6a45';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(ha.x, ha.y);
+    ctx.lineTo(ha.x, top - R);
+    ctx.lineTo(hb.x, top - R);
+    ctx.lineTo(hb.x, hb.y);
+    ctx.stroke();
+    // the wheels, turning with the rope
+    const turn = (ha.y - top) / R;
+    for (const h of [ha, hb]) {
+      ctx.fillStyle = '#c98b4f';
+      ctx.strokeStyle = '#5c3a22';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(h.x, top, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) { const t = turn + (i * Math.PI) / 3; seg(h.x - Math.cos(t) * R, top - Math.sin(t) * R, h.x + Math.cos(t) * R, top + Math.sin(t) * R); }
+    }
+    ctx.restore();
+  }
+}
+
+/** A tablecloth: a thick band of its colour along its middle line, with a lighter stripe near the edge. */
+function drawCloth(s, pts) {
+  if (pts.length < 2) return;
   ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.scale(flip * s * sx, s * sy);
-  ctx.drawImage(kitten.atlas, f.x, f.y, f.w, f.h, anchor === 'feet' ? -f.fx : -f.cx, anchor === 'feet' ? -f.h : -f.cy, f.w, f.h);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  pathOf(pts, false);
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = 'rgba(60,20,20,.55)';
+  ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = s.color || '#e2574c';
+  ctx.stroke();
+  ctx.setLineDash([7, 7]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  ctx.stroke();
   ctx.restore();
 }
 
 function drawKittenStart() {
   const k = scene.kitten;
-  const R = 28 * k.size;
+  const R = 28 * playerSize();
   const on = sel?.kind === 'kitten';
-  drawSprite('idle1', k.x, k.y + R + 1, { size: R * 0.0352, alpha: 0.95 });
+  drawCharFrame(playerChar(), 'idle', 1, k.x, k.y + R + 1, { scale: k.size || 1, alpha: 0.95 });
   ctx.setLineDash([5 / T.z, 4 / T.z]);
   ctx.lineWidth = (on ? 2 : 1.2) / T.z;
   ctx.strokeStyle = on ? '#4b32ff' : 'rgba(75,50,255,.45)';
@@ -3062,8 +4566,9 @@ function sceneEdgeHit(pt, tol) {
   const near = (v, edge) => v > edge - tol && v < edge + tol * 0.4;
   const nearEnd = (v, edge) => v < edge + tol && v > edge - tol * 0.4;
   if (pt.x < -tol || pt.x > scene.w + tol || pt.y < -tol || pt.y > scene.h + tol) return null;
-  const e = { l: near(pt.x, 0), r: nearEnd(pt.x, scene.w), t: near(pt.y, 0), b: nearEnd(pt.y, scene.h) };
-  return e.l || e.r || e.t || e.b ? e : null;
+  // only sideways: the height is always the camera's
+  const e = { l: near(pt.x, 0), r: nearEnd(pt.x, scene.w), t: false, b: false };
+  return e.l || e.r ? e : null;
 }
 /** Resizes the scene from a drag. Growing or shrinking on the left or top moves everything with that edge, so nothing jumps on screen. */
 function resizeScene(d, pt) {
@@ -3091,12 +4596,10 @@ function drawSceneHandles() {
   ctx.lineWidth = 1.2 / T.z;
   ctx.strokeStyle = 'rgba(40,40,90,.45)';
   ctx.fillStyle = '#fff';
-  for (const x of [0, scene.w / 2, scene.w]) {
-    for (const y of [0, scene.h / 2, scene.h]) {
-      if (x === scene.w / 2 && y === scene.h / 2) continue;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      ctx.strokeRect(x - r, y - r, r * 2, r * 2);
-    }
+  for (const x of [0, scene.w]) {   // the left and right edges: the height is the camera's
+    const y = scene.h / 2;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.strokeRect(x - r, y - r, r * 2, r * 2);
   }
   if (drag?.type === 'scene-size') {
     ctx.fillStyle = '#4b32ff';
@@ -3139,7 +4642,7 @@ function drawCameraFrame() {
   ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.font = `600 ${12 / T.z}px Inter, system-ui, sans-serif`;
-  ctx.fillText('Камера', tab.x + 9 / T.z, tab.y + 15 / T.z);
+  ctx.fillText('Camera', tab.x + 9 / T.z, tab.y + 15 / T.z);
 }
 
 /** The nail a hanging thing is held by: a small round head with a shine, on canvas c (the scene, or the item's picture). */
@@ -3205,7 +4708,9 @@ function drawPlayKitten(k) {
   const p = k.pos();
   const v = k.vel();
   const name = k.frame();
-  const ks = k.R * 0.0352;
+  const [state, fi] = frameOfName(name);
+  const ch = k.ch || playerChar();
+  const ks = k.drawScale || scene.kitten.size || 1;
   // the shadow on whatever is under the kitten
   let ground = null;
   const from = { x: p.x / PPM, y: p.y / PPM };
@@ -3226,25 +4731,24 @@ function drawPlayKitten(k) {
   const tall = 1 - k.squash * 0.45;
   if (!k.grounded && k.airT > 0.05 && !name.startsWith('big_')) {
     const lean = clamp(Math.atan2(v.y, Math.abs(v.x) + 0.001) * 0.32, -0.45, 0.6) * k.face;
-    drawSprite(name, p.x, p.y, { size: ks, flip: k.face, rot: lean, sx: wide, sy: tall, anchor: 'middle' });
+    drawCharFrame(ch, state, fi, p.x, p.y, { scale: ks, flip: k.face, rot: lean, sx: wide, sy: tall, anchor: 'middle' });
     return;
   }
   let sy = tall;
-  let rot = 0;
   let lift = 0;
-  if (name.startsWith('idle') || name === 'big_wink') sy *= 1 + Math.sin(time * 2.6) * 0.018;
+  if (name.startsWith('idle')) sy *= 1 + Math.sin(time * 2.6) * 0.018;
   if (name === 'big_sleep') sy *= 1 + Math.sin(time * 1.5) * 0.035;
-  if (name === 'dizzy') rot = Math.sin(time * 8) * 0.07;
   if (k.emote === 'happy') lift = Math.abs(Math.sin(k.emoteAge * 6.4)) * 7 * k.size;
-  if (k.running) lift = Math.abs(Math.sin((k.runDist / 13) * Math.PI)) * 2.5;
-  drawSprite(name, p.x, p.y + k.R + 1 - lift, { size: ks, flip: k.face, rot, sx: wide, sy, anchor: 'feet' });
+  if (k.running) lift = Math.abs(Math.sin((k.runDist / 14) * Math.PI)) * 2.5;
+  drawCharFrame(ch, state, fi, p.x, p.y + k.R + 1 - lift, { scale: ks, flip: k.face, sx: wide, sy, anchor: 'feet' });
 }
 
 /** While the paw is dragged: the angle by the kitten (the floor, the line of the jump and the wedge between them), no number and no path. */
 function drawAim(k) {
-  if (!aim) return;
+  const shown = aim;
+  if (!shown) return;
   const p = k.pos();
-  const a = rad(aim.angle);
+  const a = rad(shown.angle);
   const base = p.y + k.R;
   const L = 74 * Math.max(1, k.size);
   ctx.lineCap = 'round';
@@ -3254,7 +4758,7 @@ function drawAim(k) {
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.lineTo(p.x + Math.cos(a) * L, base - Math.sin(a) * L); ctx.stroke();
   ctx.fillStyle = 'rgba(255,138,61,.45)';
   // a right angle has its own mark: a small square in the corner; any other angle a wedge
-  if (aim.angle === 90) { const q = L * 0.3; ctx.beginPath(); ctx.rect(p.x, base - q, q, q); ctx.fill(); ctx.stroke(); return; }
+  if (shown.angle === 90) { const q = L * 0.3; ctx.beginPath(); ctx.rect(p.x, base - q, q, q); ctx.fill(); ctx.stroke(); return; }
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.arc(p.x, base, L * 0.55, 0, -a, true); ctx.closePath(); ctx.fill(); ctx.stroke();
 }
 
@@ -3313,7 +4817,7 @@ function drawPhone(x, y, w, hh) {
     return;
   }
   const k = hh / PHONE.h;
-  const r = PHONE.radius * k;
+  const r = (device.radius ?? PHONE.radius) * k;
   const b = PHONE.bezel * k;
   const body = () => ctx.roundRect(x - b, y - b, w + 2 * b, hh + 2 * b, r + b);
   ctx.save();
@@ -3332,10 +4836,12 @@ function drawPhone(x, y, w, hh) {
   ctx.lineWidth = 2 * k;
   ctx.strokeStyle = '#3b3b45';
   ctx.stroke();
-  ctx.beginPath();
-  ctx.roundRect(x + w - PHONE.notch.short * k, y + (hh - PHONE.notch.long * k) / 2, PHONE.notch.short * k + 1, PHONE.notch.long * k, [18 * k, 0, 0, 18 * k]);
-  ctx.fillStyle = '#17171c';
-  ctx.fill();
+  if (device.notch) {
+    ctx.beginPath();
+    ctx.roundRect(x + w - PHONE.notch.short * k, y + (hh - PHONE.notch.long * k) / 2, PHONE.notch.short * k + 1, PHONE.notch.long * k, [18 * k, 0, 0, 18 * k]);
+    ctx.fillStyle = '#17171c';
+    ctx.fill();
+  }
   ctx.beginPath();
   ctx.roundRect(x + (w - PHONE.home.long * k) / 2, y + hh - (PHONE.home.gap + PHONE.home.short) * k, PHONE.home.long * k, PHONE.home.short * k, PHONE.home.short * k / 2);
   ctx.fillStyle = 'rgba(0,0,0,.5)';
@@ -3352,8 +4858,7 @@ function draw(dt) {
     canvas.height = Math.round(ch * dpr);
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#e4e7f0';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (mode === 'play') {
     // the phone as big as a real one: one iPhone point is one CSS pixel (the screen is 844 × 390), smaller only when the stage is;
@@ -3378,8 +4883,9 @@ function draw(dt) {
   drawBackground();
 
   if (mode === 'play' && sim) {
+    drawLifts();
     for (const { body, placed, item, nail } of sim.bodies) {
-      if (hiddenIds.has(placed.id)) continue;
+      if (hiddenIds.has(placed.id) || depthOf(placed) !== 1) continue;
       const p = body.getPosition();
       if (placed.bonus) {
         ctx.save();
@@ -3393,27 +4899,34 @@ function draw(dt) {
       if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
       if (opts.bodies && placed.interactive !== false) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }
+    for (const cl of sim.cloths || []) if (cl.item) drawClothPicture(cl); else drawCloth(cl.solid, clothPoints(cl));
     for (const sh of sim.shards) drawShard(sh);
     drawTargetStars();
     drawActors();
     if (opts.bodies) drawSolids(true);
-    if (sim.kitten) { drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); }
+    if (sim.kitten) { for (const kk of sim.kittens) if (kk !== sim.kitten) drawPlayKitten(kk); drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); drawLaserMark(); }
+    drawDepthDecor(true);
+    drawLevels(true);
     drawVignette(cam);
     if (sim.kitten) { const kp = sim.kitten.pos(); drawKittenLight(kp.x, kp.y, cam); }   // over the dark edges: the kitten stays lit near them
     drawOverlays(cam.x, cam.y);
     drawBubbles(cam.x, cam.y, cam.w, cam.h);
     // the phone around the screen, and the page around the phone
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    drawPaw(dpr);
+    if (controlOf('paw')) drawPaw(dpr);
     drawPhone(((cam.x - T.x) * T.z) * dpr, ((cam.y - T.y) * T.z) * dpr, cam.w * T.z * dpr, cam.h * T.z * dpr);
+    // the kitten buttons sit inside the game screen, at its top right, so the player can switch
+    const pb = $('[data-players]');
+    if (!pb.hidden) pb.style.transform = `translate(${Math.round((cam.x - T.x + cam.w) * T.z - 10)}px, ${Math.round((cam.y - T.y) * T.z + 10)}px) translateX(-100%)`;
     return;
   }
 
   placeSceneLabel();
   drawSolids(true);
+  drawLifts();
   for (const p of scene.placed) {
     const it = itemOf(p);
-    if (!it) continue;
+    if (!it || depthOf(p) !== 1) continue;
     if (p.hidden) ctx.globalAlpha = 0.4;          // hidden at the start: the events show it
     drawItemAt(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip);
     if (p.interactive !== false && !p.bonus && holdOf(p, it) === 'hang') { const n = placedToWorld(p, it, ...(it.nail || nailOf(it))); drawNail(n.x, n.y); }
@@ -3423,9 +4936,25 @@ function draw(dt) {
   drawTargetStars();
   drawActors();
   drawKittenStart();
+  drawControls();
+  drawDepthDecor(true);
+  drawLevels(true);
+  // a decoration behind the background is seen only through its windows: the selected one shows faintly on top
+  const back = sel?.kind === 'placed' && scene.placed.find((p) => p.id === sel.id && depthOf(p) < 1);
+  if (back && itemOf(back)) { ctx.globalAlpha = 0.45; drawItemAt(itemOf(back), back.x, back.y, rad(back.angle), back.scale || 1, back.flip); ctx.globalAlpha = 1; }
   { const c = cameraOf(); drawVignette(c); drawKittenLight(scene.kitten.x, scene.kitten.y, c); drawOverlays(c.x, c.y); }
   if (tasksEditable()) drawTaskPaths();
+  drawNearZones();
   drawCameraFrame();
+  if (depthPreview) {
+    // the camera moved in the view from above: where it is now
+    ctx.save();
+    ctx.setLineDash([10 / T.z, 6 / T.z]);
+    ctx.lineWidth = 2 / T.z;
+    ctx.strokeStyle = '#4b32ff';
+    ctx.strokeRect(depthPreview.x - CAMERA.w / 2, cameraOf().y, CAMERA.w, CAMERA.h);
+    ctx.restore();
+  }
   // the scene's border
   ctx.lineWidth = 1 / T.z;
   ctx.strokeStyle = 'rgba(40,40,90,.18)';
@@ -3436,18 +4965,51 @@ function draw(dt) {
 }
 
 function placeSceneLabel() {
+  // the items on the right are as big as they would be in the scene now: they follow the zoom
+  if (itemsPanel.style.getPropertyValue('--zoom') !== String(T.z)) itemsPanel.style.setProperty('--zoom', String(T.z));
   const x = (0 - T.x) * T.z;
   const y = (0 - T.y) * T.z - 34;
-  sceneLabel.style.transform = `translate(${Math.round(Math.max(8, x))}px, ${Math.round(Math.max(76, y))}px)`;
+  sceneLabel.style.transform = `translate(${Math.round(Math.max(8, x))}px, ${Math.round(Math.max(52, y))}px)`;
+  // the events, goals and tasks: 24 px under the scene; open, as wide as the camera and as tall as the scene
+  docksEl.style.transform = `translate(${Math.round(x) - 16}px, ${Math.round((scene.h - T.y) * T.z + 24) - 16}px)`;   // less the column's padding
+  docksEl.style.setProperty('--dock-w', Math.round(CAMERA.w * T.z) + 'px');
+  docksEl.style.setProperty('--dock-h', Math.round(scene.h * T.z) + 'px');
+  placeTopView();
 }
+const docksEl = $('[data-docks]');
+// a panel's corner taken to drag: the width dragged on another panel before goes, so this one sets the width for all
+docksEl.addEventListener('pointerdown', (e) => {
+  const d = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('.dock.open'));
+  if (!d) return;
+  const r = d.getBoundingClientRect();
+  if (e.clientX < r.right - 20 || e.clientY < r.bottom - 20) return;
+  for (const o of $$('.dock')) if (o !== d) /** @type {HTMLElement} */ (o).style.width = '';
+});
+const itemsPanel = $('[data-items-panel]');
 
 let last = performance.now();
+/** Frames per second while playing in the editor: counted for half a second, then shown by the play buttons. */
+const fpsEl = $('[data-fps]');
+const fps = { frames: 0, since: 0 };
+function countFps(now) {
+  if (mode !== 'play') { fps.frames = 0; fps.since = now; return; }
+  fps.frames++;
+  if (now - fps.since < 500) return;
+  const n = Math.round((fps.frames * 1000) / (now - fps.since));
+  fpsEl.textContent = `${n} fps`;
+  fpsEl.classList.toggle('slow', n < 55 && n >= 30);
+  fpsEl.classList.toggle('bad', n < 30);
+  fps.frames = 0;
+  fps.since = now;
+}
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   time += dt;
+  countFps(now);
   if (mode === 'play') { playTime += dt; stepPlay(dt); } else stepSettle(dt);
   draw(dt);
+  if (!depthBox.hidden && mode !== 'play') drawDepthView();
   requestAnimationFrame(loop);
 }
 
@@ -3459,8 +5021,7 @@ function showSpace(name) {
   if (name !== 'scene') stopPlay();
   space = name;
   $('[data-app]').classList.toggle('items-space', name === 'items');
-  stage.hidden = name !== 'scene';
-  itemsView.hidden = name !== 'items';
+  itemsView.hidden = name !== 'items';   // a window over the scene: the scene stays behind it
   if (name === 'items') {
     help.textContent = '';
   } else {
@@ -3495,27 +5056,52 @@ async function cutSheet(file, cols, rows) {
   return out;
 }
 
+/** A copy of a character as it is saved: its own folder with the same frames, "(copy)" after its name; its window opens. */
+async function duplicateCharacter(ch) {
+  flash('Copying the frames…');
+  const copy = JSON.parse(JSON.stringify(ch));
+  copy.id = uniqueId(ch.id, library.characters.map((c) => c.id));
+  copy.name = ch.name + ' (copy)';
+  const moved = new Map();
+  for (const st of copy.states) {
+    st.frames = await Promise.all(st.frames.map(async (path) => {
+      if (!moved.has(path)) {
+        const blob = await (await fetchOk(dataUrl(path))).blob();
+        moved.set(path, uploadPng(new File([blob], path.split('/').pop(), { type: 'image/png' }), 'characters/' + copy.id));
+      }
+      return moved.get(path);
+    }));
+  }
+  library.characters.push(copy);
+  saveLibrary();
+  renderLibrary();
+  flash(`Duplicated: "${copy.name}"`);
+  openCharacterEditor(copy);
+}
 function openCharacterEditor(ch) {
   if (closeEditor) closeEditor();
   showSpace('items');
   const modal = itemsView;
   const isNew = !ch;
   const work = ch ? JSON.parse(JSON.stringify(ch)) : {
-    id: uniqueId('geroy', library.characters.map((c) => c.id)), name: 'Нов герой', description: '', size: 80, controllable: false,
-    states: [{ id: 'stoi', name: 'стои', frames: [], fps: 6, loop: true }], defaultState: 'stoi', talkState: null,
+    id: uniqueId('geroy', library.characters.map((c) => c.id)), name: 'New character', description: '', size: 80, controllable: false,
+    states: [], defaultState: 'idle', talkState: null,
   };
+  // every standard state has its place, in the standard order (empty ones are not saved); others the character had stay after them
+  work.states = [...STANDARD_STATES.map((s) => work.states.find((st) => st.id === s.id) || { id: s.id, name: s.name, frames: [], fps: 6, loop: true }),
+    ...work.states.filter((st) => !STANDARD_STATES.some((s) => s.id === st.id))];
   const uploaded = [];                  // frames uploaded here: removed again if the character is not saved
   let preview = work.defaultState;
   let busy = false;
   modal.innerHTML = '';
-  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Тук се вижда избраното състояние. ▶ до състояние го показва.'));
+  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'The chosen state shows here. ▶ next to a state shows it.'));
   const c2 = /** @type {HTMLCanvasElement} */ (view2.querySelector('canvas'));
   const g2 = /** @type {CanvasRenderingContext2D} */ (c2.getContext('2d'));
   const form = h('form', { onsubmit: (e) => e.preventDefault() });
   modal.append(
     h('div', { class: 'items-head' },
-      h('button', { type: 'button', class: 'ghost', onclick: () => close() }, icon('arrow-left'), 'Към сцената'),
-      h('h3', {}, isNew ? 'Нов герой' : work.name)),
+      h('button', { type: 'button', class: 'ghost', onclick: () => close() }, icon('arrow-left'), 'Back to the scene'),
+      h('h3', {}, isNew ? 'New character' : work.name)),
     h('div', { class: 'dialog' }, view2, form));
 
   async function addFrames(st, files) {
@@ -3524,13 +5110,13 @@ function openCharacterEditor(ch) {
     try {
       const list = [...files].filter(isPicture).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       for (const f of list) {
-        const path = await uploadPng(f);
+        const path = await uploadPng(f, 'characters/' + work.id);
         await loadImage(path);
         st.frames.push(path);
         uploaded.push(path);
       }
       preview = st.id;
-    } catch (e) { flash('Кадрите не се качиха: ' + e.message, true); }
+    } catch (e) { flash('Frames not uploaded: ' + e.message, true); }
     busy = false;
     renderForm();
   }
@@ -3551,57 +5137,65 @@ function openCharacterEditor(ch) {
         const files = await cutSheet(f, Math.max(1, Number(sheetCols.value) || 1), Math.max(1, Number(sheetRows.value) || 1));
         await addFrames(st, files);
       } });
+      const std = STANDARD_STATES.find((s) => s.id === st.id);
+      const missing = std && needsState(work, std) && !st.frames.length;
       return h('div', { class: 'state-card' + (preview === st.id ? ' on' : '') },
         h('div', { class: 'state-top' },
-          h('input', { type: 'text', value: st.name, oninput: (e) => { st.name = e.target.value; } }),
-          h('button', { type: 'button', class: 'ghost', title: 'Покажи', onclick: () => { preview = st.id; renderForm(); } }, icon('play')),
-          h('button', { type: 'button', class: 'ghost', title: 'Махни състоянието', disabled: work.states.length < 2, onclick: () => {
-            if (!confirm(`Да махна ли състоянието „${st.name}“?`)) return;
-            work.states = work.states.filter((x) => x !== st);
-            if (work.defaultState === st.id) work.defaultState = work.states[0].id;
-            if (work.talkState === st.id) work.talkState = null;
-            if (preview === st.id) preview = work.defaultState;
-            renderForm();
-          } }, icon('trash-2'))),
+          h('b', {}, st.name),
+          h('span', { class: 'state-need' }, std ? `${std.frames} frame${std.frames > 1 ? 's' : ''} · ${std.need === 'all' ? 'needed' : std.need === 'player' ? 'needed to play' : 'optional'}` : 'not standard: the game does not use it'),
+          missing ? h('span', { class: 'res-bad inline', 'data-tip': `Missing\n${work.controllable && std.need === 'player' ? 'A controllable character needs it to play.' : 'Every character needs it.'}` }, icon('x')) : null,
+          h('span', { style: 'flex:1' }),
+          h('button', { type: 'button', class: 'ghost', title: 'Show', onclick: () => { preview = st.id; renderForm(); } }, icon('play'))),
+        std ? h('p', { class: 'hint' }, std.when) : null,
         h('div', { class: 'state-roles' },
-          h('label', {}, radio('default', work.defaultState === st.id, () => { work.defaultState = st.id; }), 'основно'),
-          h('label', {}, radio('talk', work.talkState === st.id, () => { work.talkState = st.id; }), 'при говорене')),
+          h('label', {}, radio('default', work.defaultState === st.id, () => { work.defaultState = st.id; }), 'default'),
+          h('label', {}, radio('talk', work.talkState === st.id, () => { work.talkState = st.id; }), 'when talking')),
         h('div', { class: 'frames' },
           ...st.frames.map((f, i) => h('div', { class: 'frame' },
-            h('img', { src: DATA + f, alt: '' }),
-            h('button', { type: 'button', title: 'Махни кадъра', onclick: () => { st.frames.splice(i, 1); renderForm(); } }, icon('x')))),
-          st.frames.length ? null : h('span', { class: 'hint' }, 'Още няма кадри.')),
-        field('Кадри в секунда', st.fps || 6, (v) => { st.fps = v; }, { tip: 'Колко бързо се сменят кадрите на това състояние: повече е по-бърза анимация.', kind: 'range', min: 1, max: 24, step: 1 }),
-        field('повтаря се', st.loop !== false, (v) => { st.loop = v; }, { kind: 'check' }),
+            h('img', { src: dataUrl(f), alt: '' }),
+            h('button', { type: 'button', title: 'Remove the frame', onclick: () => { st.frames.splice(i, 1); renderForm(); } }, icon('x')))),
+          st.frames.length ? null : h('span', { class: 'hint' }, 'No frames yet.')),
+        field('Frames per second', st.fps || 6, (v) => { st.fps = v; }, { tip: 'How fast this state\'s frames change: more is a faster animation.', kind: 'range', min: 1, max: 24, step: 1 }),
+        field('loops', st.loop !== false, (v) => { st.loop = v; }, { kind: 'check' }),
         h('div', { class: 'row' },
-          h('label', { class: 'add' }, icon('upload'), 'Кадри (PNG)', h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true, onchange: (e) => addFrames(st, e.target.files || []) })),
-          h('span', { class: 'sheet' }, 'лист', sheetCols, '×', sheetRows, h('label', { class: 'add' }, 'Нарежи', sheetFile))));
+          h('label', { class: 'add' }, icon('upload'), 'Frames (PNG)', h('input', { type: 'file', accept: PICTURES, multiple: true, hidden: true, onchange: (e) => addFrames(st, e.target.files || []) })),
+          h('span', { class: 'sheet' }, 'sheet', sheetCols, '×', sheetRows, h('label', { class: 'add' }, 'Slice', sheetFile))));
     };
     form.append(
-      h('h3', {}, 'Герой'),
-      field('Име', work.name, (v) => { work.name = v; }, { kind: 'text' }),
-      field('Описание', work.description, (v) => { work.description = v; }, { kind: 'area' }),
-      field('Ширина в сцената (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
-      field('Управляем', !!work.controllable, (v) => { work.controllable = v; }, { kind: 'check' }),
-      h('p', { class: 'hint' }, 'Управляем: играчът го движи (като котето). Неуправляем: прави каквото му кажат събитията на нивото (като котката-помощник).'),
+      h('h3', {}, 'Character'),
+      field('Name', work.name, (v) => { work.name = v; }, { kind: 'text' }),
+      field('Description', work.description, (v) => { work.description = v; }, { kind: 'area' }),
+      field('Width in the scene (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
+      field('Controllable', !!work.controllable, (v) => { work.controllable = v; renderForm(); }, { kind: 'check' }),
+      h('p', { class: 'hint' }, 'Controllable: the player moves it (like the kitten). Not controllable: it does what the level\'s events tell it (like the helper cat).'),
+      ...(work.controllable ? [
+        field('Jump strength', work.jump ?? 9, (v) => { work.jump = v; }, { tip: 'How fast it leaves the ground: more jumps higher and further. 9 is usual.', kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
+        field('Bounce', work.bounce ?? 0.02, (v) => { work.bounce = v; }, { tip: 'How much it bounces when it lands: 0 lands softly, 1 bounces like a ball.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+        field('Weight', work.weight ?? 1, (v) => { work.weight = v; }, { tip: 'How hard it presses on what it lands on: 1 is usual, more pushes and breaks things more easily. The jump does not depend on it.', kind: 'range', min: 0.2, max: 5, step: 0.1, suffix: '×' }),
+        field('Friction while waiting', work.friction ?? 0.9, (v) => { work.friction = v; }, { tip: 'With more than one kitten in a scene, the ones not being moved stand like things on a flat base: how well they hold on what they stand on. 0 slides like ice, 1 holds.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+      ] : []),
       h('hr'),
-      h('h4', {}, 'Състояния', h('button', { type: 'button', onclick: () => {
-        const st = { id: uniqueId('s', work.states.map((x) => x.id)), name: 'ново', frames: [], fps: 6, loop: true };
-        work.states.push(st);
-        preview = st.id;
-        renderForm();
-      } }, icon('plus'), 'Ново')),
-      h('p', { class: 'hint' }, 'Всяко състояние е анимация от кадри. „Основно“ е това, в което героят стои; „при говорене“ се играе, докато героят казва нещо. Кадрите от лист: брой колони × редове, после „Нарежи“ и избери картинката.'),
+      h('h4', {}, 'States'),
+      h('p', { class: 'hint' }, 'The same states for every character: the ones the game knows. On the ground a frame has the feet at its bottom middle; in the air (jump 1–6, tumble) the body in its middle. "Default" is the one it stands in; "when talking" plays while it says something. Frames from a sheet: columns × rows, then "Slice" and pick the picture.'),
       ...work.states.map(stateCard),
       h('div', { class: 'actions' },
-        isNew ? null : h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteCharacter(ch)) close(true); } }, 'Изтрий'),
+        isNew ? null : h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteCharacter(ch)) close(true); } }, 'Delete'),
+        isNew ? null : h('button', { type: 'button', title: 'A new character from this one as it is saved: its own folder with the same frames', onclick: () => {
+          close();
+          duplicateCharacter(/** @type {any} */ (ch)).catch((e) => flash('Not duplicated: ' + e.message, true));
+        } }, icon('copy'), 'Duplicate'),
         h('span', { style: 'flex:1' }),
-        h('button', { type: 'button', onclick: () => close() }, 'Затвори'),
-        h('button', { type: 'button', class: 'primary', onclick: save }, 'Запази')));
+        h('button', { type: 'button', onclick: () => close() }, 'Close'),
+        h('button', { type: 'button', class: 'primary', onclick: save }, 'Save')));
     icons(form);
   }
   function save() {
     const before = ch ? ch.states.flatMap((st) => st.frames) : [];
+    // only states with frames are kept; the default is one of them
+    work.states = work.states.filter((st) => st.frames.length);
+    if (!work.states.length) { flash('Add frames to "stands" first', true); work.states = [...STANDARD_STATES.map((s) => ({ id: s.id, name: s.name, frames: [], fps: 6, loop: true }))]; renderForm(); return; }
+    if (!work.states.some((st) => st.id === work.defaultState)) work.defaultState = work.states[0].id;
+    if (work.talkState && !work.states.some((st) => st.id === work.talkState)) work.talkState = null;
     if (isNew) library.characters.push(work);
     else Object.assign(/** @type {any} */ (ch), work);
     uploaded.length = 0;
@@ -3647,7 +5241,7 @@ function openCharacterEditor(ch) {
     }
     g2.fillStyle = '#6b6f80';
     g2.font = '600 14px Inter, system-ui, sans-serif';
-    g2.fillText(st ? `${st.name} · ${st.frames.length} кадъра` : '', 20, 28);
+    g2.fillText(st ? `${st.name} · ${st.frames.length} frames` : '', 20, 28);
     raf = requestAnimationFrame(frame);
   }
   renderForm();
@@ -3657,12 +5251,13 @@ function openCharacterEditor(ch) {
 /** @type {null | (() => void)} redraws the flow editor when it is open (after undo) */
 let renderFlowView = null;
 const BOX_TYPES = [
-  ['act', 'Герой → състояние', 'message-circle'],
-  ['wait', 'Чакай', 'hourglass'],
-  ['if', 'Ако', 'git-branch'],
-  ['show', 'Покажи / скрий', 'eye'],
-  ['tasks', 'Задачите', 'target'],
-  ['done', 'Нивото е готово', 'flag'],
+  ['act', 'Character → state', 'message-circle'],
+  ['wait', 'Wait', 'hourglass'],
+  ['if', 'If', 'git-branch'],
+  ['show', 'Show / hide', 'eye'],
+  ['tasks', 'Tasks', 'target'],
+  ['done', 'Level complete', 'flag'],
+  ['fail', 'Level failed', 'circle-x'],
 ];
 function newBox(type, rest) {
   const id = uid('n');
@@ -3671,6 +5266,7 @@ function newBox(type, rest) {
   if (type === 'if') return { id, type, cond: { kind: 'misses', n: 2 }, yes: rest, no: null };
   if (type === 'show') return { id, type, target: '', visible: true, next: rest };
   if (type === 'tasks') return { id, type, next: rest };
+  if (type === 'fail') return { id, type: 'fail' };
   return { id, type: 'done' };
 }
 /** The names the boxes pick from: who can act, what can be shown, the goals, the things that break. */
@@ -3680,47 +5276,46 @@ function flowNames() {
   const who = [
     ...[...new Set(placedChars.map((a) => a.character))].map((cid) => {
       const first = /** @type {any} */ (placedChars.find((a) => a.character === cid));
-      const where = (scene.overlays || []).includes(first) ? 'в overlays' : 'в сцената';
-      return [cid, `${charOf(first)?.name || 'герой'} (${where})`];
+      const where = (scene.overlays || []).includes(first) ? 'in overlays' : 'in the scene';
+      return [cid, `${charOf(first)?.name || 'character'} (${where})`];
     }),
-    [NARRATOR, 'Разказвач (горе на екрана)']];
-  const itemName = (p) => itemOf(p)?.name || 'предмет';
+    [NARRATOR, 'Narrator (top of the screen)']];
+  const itemName = (p) => itemOf(p)?.name || 'item';
   const targets = [
-    ...scene.placed.map((p) => [p.id, itemName(p) + (p.hidden ? ' (скрит)' : '')]),
-    ...scene.characters.map((a) => [a.id, (charOf(a)?.name || 'герой') + (a.hidden ? ' (скрит)' : '')]),
-    ...(scene.overlays || []).map((e) => [e.id, 'Overlay: ' + overlayName(e) + (e.character ? ' + ' + (charOf(e)?.name || 'герой') : '') + (e.hidden ? ' (скрит)' : '')])];
-  const goals = goalsOf(scene).map((g, i) => [g.id, `${i + 1}. ${g.placed ? itemName(g.placed) : g.solid.name || 'линия'}`]);
+    ...scene.placed.map((p) => [p.id, itemName(p) + (p.hidden ? ' (hidden)' : '')]),
+    ...scene.characters.map((a) => [a.id, (charOf(a)?.name || 'character') + (a.hidden ? ' (hidden)' : '')]),
+    ...(scene.overlays || []).map((e) => [e.id, 'Overlay: ' + overlayName(e) + (e.character ? ' + ' + (charOf(e)?.name || 'character') : '') + (e.hidden ? ' (hidden)' : '')])];
+  const goals = goalsOf(scene).map((g, i) => [g.id, `${i + 1}. ${g.placed ? itemName(g.placed) : g.solid.name || 'line'}`]);
   const breaking = scene.placed.filter((p) => itemOf(p)?.breakable);
-  const breakable = breaking.map((p) => [p.id, itemName(p) + (p.target ? ' (цел)' : '')]);
-  const breakableItems = [...new Set(breaking.map((p) => p.item))].map((id) => ['item:' + id, `коя да е: ${library.items.find((i) => i.id === id)?.name || id}`]);
-  return { who, targets, goals, breakable, breakableItems };
+  const breakable = breaking.map((p) => [p.id, itemName(p) + (p.target ? ' (goal)' : '')]);
+  const breakableItems = [...new Set(breaking.map((p) => p.item))].map((id) => ['item:' + id, `any: ${library.items.find((i) => i.id === id)?.name || id}`]);
+  // what the kitten can come near: the things and the characters in the scene (not the overlays, they are on the screen)
+  const near = [...scene.placed.map((p) => [p.id, itemName(p)]), ...scene.characters.map((a) => [a.id, charOf(a)?.name || 'character'])];
+  // what the kitten can touch: the things it can stand on or bump (not decoration), the lines and the shapes, by name
+  const solid = scene.placed.filter((p) => p.interactive !== false && !p.bonus);
+  const touchable = [
+    ...solid.map((p) => [p.id, itemName(p)]),
+    ...(scene.solids || []).map((s, i) => [s.id, s.name || `${s.kind === 'shape' ? 'shape' : 'line'} ${i + 1}`])];
+  const touchItems = [...new Set(solid.map((p) => p.item))].map((id) => ['item:' + id, `any: ${library.items.find((i) => i.id === id)?.name || id}`]);
+  return { who, targets, goals, breakable, breakableItems, near, touchable, touchItems };
 }
 
-// The events open as a panel under the scene ("Събития…" in the goals tab or the File menu); × closes it and the grip
-// on its top edge changes its height. Both are remembered.
-const eventsBox = $('[data-events]');
-const eventsBody = $('[data-events-body]');
-let eventsH = 320;
-try { eventsH = Number(localStorage.getItem('ak-editor-events-h')) || 320; } catch { /* default */ }
-function openFlowEditor(open = true) {
-  eventsBox.hidden = !open;
-  try { localStorage.setItem('ak-editor-events', open ? '1' : ''); } catch { /* fine */ }
-  setEventsHeight(eventsH);
-  renderFlowView?.();
-  renderRight();
-}
-function setEventsHeight(px) {
-  const max = Math.max(160, ($('.center').clientHeight || 800) - 220);
-  eventsH = Math.round(clamp(px, 120, max));
-  eventsBox.style.height = eventsH + 'px';
-}
+// The right panel: dragging the gap on its left edge changes its width. Remembered.
 {
-  const grip = $('[data-events-grip]');
+  const app = $('[data-app]');
+  const grip = $('[data-right-grip]');
+  let rightW = 320;
+  try { rightW = Number(localStorage.getItem('ak-editor-right-w')) || 320; } catch { /* default */ }
+  const setRightWidth = (px) => {
+    rightW = Math.round(clamp(px, 260, Math.min(600, Math.max(260, window.innerWidth * 0.6))));   // at most 600 px wide
+    app.style.setProperty('--right-w', rightW + 'px');
+  };
+  setRightWidth(rightW);
   let start = null;
-  grip.addEventListener('pointerdown', (e) => { start = { y: e.clientY, h: eventsH }; grip.setPointerCapture(e.pointerId); });
-  grip.addEventListener('pointermove', (e) => { if (start) setEventsHeight(start.h - (e.clientY - start.y)); });
-  grip.addEventListener('pointerup', () => { start = null; try { localStorage.setItem('ak-editor-events-h', String(eventsH)); } catch { /* fine */ } });
-  $('[data-act=events-close]').addEventListener('click', () => openFlowEditor(false));
+  grip.addEventListener('pointerdown', (e) => { start = { x: e.clientX, w: rightW }; grip.setPointerCapture(e.pointerId); });
+  grip.addEventListener('pointermove', (e) => { if (start) setRightWidth(start.w - (e.clientX - start.x)); });
+  grip.addEventListener('pointerup', () => { start = null; try { localStorage.setItem('ak-editor-right-w', String(rightW)); } catch { /* fine */ } });
+  grip.addEventListener('dblclick', () => { setRightWidth(320); try { localStorage.removeItem('ak-editor-right-w'); } catch { /* fine */ } });
 }
 {
   let menuAt = '';                      // the [+] whose menu is open
@@ -3730,77 +5325,98 @@ function setEventsHeight(px) {
   function sel2(value, options, onSet) {
     const s = h('select');
     for (const [v, t] of options) s.append(new Option(t, v));
-    if (!options.some(([v]) => v === value)) s.append(new Option('(няма го)', value || ''));
+    if (!options.some(([v]) => v === value)) s.append(new Option('(missing)', value || ''));
     s.value = value ?? '';
     s.addEventListener('change', () => onSet(s.value));
     return s;
   }
   function eventEditor(b, names) {
     const e = b.event || (b.event = { kind: 'goal' });
-    const kind = sel2(e.kind, [['goal', 'котето вземе цел'], ['miss', 'котето пропусне'], ['break', 'нещо се счупи'], ['bonus', 'котето вземе бонус'], ['bonuses', 'вземе всички бонуси'], ['time', 'минат секунди']],
-      (v) => edit('ev', () => { b.event = v === 'time' ? { kind: v, seconds: 3 } : { kind: v, id: '' }; }));
+    const kind = sel2(e.kind, [['goal', 'kitten takes a goal'], ['miss', 'kitten misses'], ['break', 'something breaks'], ['bonus', 'kitten takes a bonus'], ['bonuses', 'all bonuses taken'], ['touch', 'kitten touches'], ['near', 'kitten comes near'], ['time', 'seconds pass']],
+      (v) => edit('ev', () => { b.event = v === 'time' ? { kind: v, seconds: 3 } : v === 'near' ? { kind: v, id: '', r: NEAR_R } : { kind: v, id: '' }; }));
     let extra = null;
-    if (e.kind === 'goal') extra = sel2(e.id || '', [['', 'коя да е'], ...names.goals], (v) => edit('ev', () => { e.id = v; }));
+    if (e.kind === 'goal') extra = sel2(e.id || '', [['', 'any'], ...names.goals], (v) => edit('ev', () => { e.id = v; }));
     if (e.kind === 'break') {
       // anything, any thing of one item (any glass), or one thing
       const value = e.item ? 'item:' + e.item : e.id || '';
-      extra = sel2(value, [['', 'кое да е'], ...names.breakableItems, ...names.breakable], (v) => edit('ev', () => {
+      extra = sel2(value, [['', 'anything'], ...names.breakableItems, ...names.breakable], (v) => edit('ev', () => {
         if (v.startsWith('item:')) { e.item = v.slice(5); e.id = ''; } else { e.id = v; delete e.item; }
       }));
+    }
+    if (e.kind === 'touch') {
+      // anything, any thing of one item (any cup), or one thing, line or shape, by its name
+      const value = e.item ? 'item:' + e.item : e.id || '';
+      extra = sel2(value, [['', 'anything'], ...names.touchItems, ...names.touchable], (v) => edit('ev', () => {
+        if (v.startsWith('item:')) { e.item = v.slice(5); e.id = ''; } else { e.id = v; delete e.item; }
+      }));
+    }
+    if (e.kind === 'near') {
+      // what the kitten comes near, and how near (the zone shows in the scene as a dashed circle)
+      const r = h('input', { type: 'number', min: 20, step: 10, value: e.r ?? NEAR_R, title: 'How near, in pixels from its middle' });
+      r.addEventListener('input', () => { const v = Number(r.value); if (v > 0) edit('evr' + b.next?.id, () => { e.r = v; }, false); });
+      extra = h('span', { class: 'fl-near' }, sel2(e.id || '', [['', 'choose what'], ...names.near], (v) => edit('ev', () => { e.id = v; })), r, 'px');
     }
     if (e.kind === 'time') {
       extra = h('input', { type: 'number', min: 0.5, step: 0.5, value: e.seconds ?? 3 });
       extra.addEventListener('input', () => { const v = Number(extra.value); if (v > 0) edit('evs' + b.next?.id, () => { e.seconds = v; }, false); });
     }
-    return h('div', { class: 'fl-event' }, kind, extra);
+    // with more than one kitten: any kitten's, or only one kitten's
+    const byKitten = playingActors().length && ['goal', 'miss', 'bonus', 'touch', 'near'].includes(e.kind)
+      ? sel2(e.kitten || '', [['', 'any kitten'], ...kittenOptions()], (v) => edit('ev', () => { if (v) e.kitten = v; else delete e.kitten; }))
+      : null;
+    return h('div', { class: 'fl-event' }, byKitten, kind, extra);
   }
   function boxBody(n, names) {
-    if (n.type === 'start') return [h('b', {}, 'Начало на нивото')];
-    if (n.type === 'done') return [h('b', {}, 'Нивото е готово'), h('small', {}, 'излиза „Браво!“')];
+    if (n.type === 'start') return [h('b', {}, 'Level start')];
+    if (n.type === 'done') return [h('b', {}, 'Level complete'), h('small', {}, 'the success window shows')];
+    if (n.type === 'fail') return [h('b', {}, 'Level failed'), h('small', {}, 'the fail window shows')];
     if (n.type === 'act') {
       const a = n.who === NARRATOR ? null : speakerById(n.who);
       const ch = a && charOf(a);
-      const states = [[SAY, 'казва'], ...(ch ? ch.states.map((st) => [st.id, st.name]) : [])];
+      const states = [[SAY, 'says'], ...(ch ? ch.states.map((st) => [st.id, st.name]) : [])];
       const out = [h('div', { class: 'fl-line2' },
         // older boxes name one placement: the list shows its character, the box keeps what it says until changed
         sel2(a && n.who === a.id ? a.character : n.who, names.who, (v) => edit('who', () => { n.who = v; if (v === NARRATOR) n.state = SAY; })),
         sel2(n.state || SAY, states, (v) => edit('st', () => { n.state = v; })))];
       if ((n.state || SAY) === SAY) {
-        const t = h('textarea', { rows: 2, placeholder: 'какво казва' }, n.args?.text || '');
+        const t = h('textarea', { rows: 2, placeholder: 'what it says' }, n.args?.text || '');
         t.addEventListener('input', () => edit('text' + n.id, () => { n.args = { ...(n.args || {}), text: t.value }; }, false));
         const w = h('input', { type: 'checkbox' });
         w.checked = !!n.wait;
         w.addEventListener('change', () => edit('wait', () => { n.wait = w.checked; }));
-        out.push(t, h('label', { class: 'fl-check' }, w, 'изчакай да го каже'));
+        out.push(t, h('label', { class: 'fl-check' }, w, 'wait until said'));
       } else if (n.who !== NARRATOR) {
         const sec = h('input', { type: 'number', min: 0, step: 0.5, value: n.args?.seconds || 0 });
         sec.addEventListener('input', () => { const v = Number(sec.value); if (v >= 0) edit('secs' + n.id, () => { n.args = { ...(n.args || {}), seconds: v }; }, false); });
-        out.push(h('label', { class: 'fl-check' }, 'за', sec, 'сек (0 = остава така)'));
+        out.push(h('label', { class: 'fl-check' }, 'for', sec, 's (0 = stays)'));
       }
       return out;
     }
-    if (n.type === 'wait') return [h('b', {}, 'Чакай'), h('small', {}, 'първото от тези неща')];
+    if (n.type === 'wait') return [h('b', {}, 'Wait'), h('small', {}, 'the first of these')];
     if (n.type === 'tasks') {
       const k = (scene.tasks || []).length;
-      return [h('b', {}, 'Задачите'), h('small', {}, k ? `${k} ${k === 1 ? 'задача' : 'задачи'} една след друга; после продължава надолу` : 'още няма задачи: добави ги в раздела „Задачи“'),
-        h('button', { type: 'button', class: 'fl-more', onclick: () => showTab('tasks') }, icon('target'), 'Задачи…')];
+      return [h('b', {}, 'Tasks'), h('small', {}, k ? `${k} ${k === 1 ? 'task' : 'tasks'} one after another; then it goes on down` : 'no tasks yet: add them in the "Tasks" panel'),
+        h('button', { type: 'button', class: 'fl-more', onclick: () => openDock('tasks') }, icon('target'), 'Tasks…')];
     }
     if (n.type === 'if') {
       const c = n.cond || (n.cond = { kind: 'misses', n: 2 });
-      const kind = sel2(c.kind, [['misses', 'пропуски поне'], ['stars', 'звездички поне'], ['bonuses', 'бонуси поне'], ['goal', 'взета е целта']],
-        (v) => edit('cond', () => { n.cond = v === 'goal' ? { kind: v, id: names.goals[0]?.[0] || '' } : { kind: v, n: c.n ?? 1 }; }));
+      const kinds = [['misses', 'misses at least'], ['stars', 'stars at least'], ['bonuses', 'bonuses at least'], ['goal', 'the goal is taken'],
+        ...(playingActors().length || c.kind === 'kitten' ? [['kitten', 'the kitten moved is']] : [])];
+      const kind = sel2(c.kind, kinds,
+        (v) => edit('cond', () => { n.cond = v === 'goal' ? { kind: v, id: names.goals[0]?.[0] || '' } : v === 'kitten' ? { kind: v, id: '@start' } : { kind: v, n: c.n ?? 1 }; }));
       let extra;
       if (c.kind === 'goal') extra = sel2(c.id || '', names.goals, (v) => edit('cond', () => { c.id = v; }));
+      else if (c.kind === 'kitten') extra = sel2(c.id || '@start', kittenOptions(), (v) => edit('cond', () => { c.id = v; }));
       else {
         extra = h('input', { type: 'number', min: 0, step: 1, value: c.n ?? 1 });
         extra.addEventListener('input', () => { const v = Number(extra.value); if (v >= 0) edit('condn' + n.id, () => { c.n = v; }, false); });
       }
-      return [h('div', { class: 'fl-line2' }, h('b', {}, 'Ако'), kind, extra)];
+      return [h('div', { class: 'fl-line2' }, h('b', {}, 'If'), kind, extra)];
     }
     if (n.type === 'show') {
       return [h('div', { class: 'fl-line2' },
-        sel2(n.visible === false ? 'hide' : 'show', [['show', 'Покажи'], ['hide', 'Скрий']], (v) => edit('vis', () => { n.visible = v === 'show'; })),
-        sel2(n.target || '', [['', '(избери)'], ...names.targets], (v) => edit('target', () => { n.target = v; })))];
+        sel2(n.visible === false ? 'hide' : 'show', [['show', 'Show'], ['hide', 'Hide']], (v) => edit('vis', () => { n.visible = v === 'show'; })),
+        sel2(n.target || '', [['', '(choose)'], ...names.targets], (v) => edit('target', () => { n.target = v; })))];
     }
     return [h('b', {}, n.type)];
   }
@@ -3808,18 +5424,18 @@ function setEventsHeight(px) {
   function plus(key, slot) {
     const open = menuAt === key;
     const out = h('div', { class: 'fl-plus' },
-      h('button', { type: 'button', class: 'fl-add' + (open ? ' on' : ''), title: 'Добави кутия', onclick: () => { menuAt = open ? '' : key; render(); } }, icon('plus')));
+      h('button', { type: 'button', class: 'fl-add' + (open ? ' on' : ''), title: 'Add a box', onclick: () => { menuAt = open ? '' : key; render(); } }, icon('plus')));
     if (open) {
       out.append(h('div', { class: 'fl-menu' }, BOX_TYPES
-        .filter(([t]) => t !== 'done' || !slot.get())
+        .filter(([t]) => (t !== 'done' && t !== 'fail') || !slot.get())
         .map(([t, name, ic]) => h('button', { type: 'button', onclick: () => { menuAt = ''; edit('add', () => slot.set(newBox(t, slot.get()))); } }, icon(ic), name))));
     }
     return out;
   }
   function remove(n, slot) {
     if ((n.type === 'wait' || n.type === 'if') && (n.type === 'wait' ? n.branches.some((b) => b.next) : n.yes || n.no)
-      && !confirm('Да махна ли тази кутия заедно с всичко под нея?')) return;
-    edit('del', () => slot.set(n.type === 'wait' || n.type === 'if' || n.type === 'done' ? null : n.next));
+      && !confirm('Remove this box together with everything under it?')) return;
+    edit('del', () => slot.set(n.type === 'wait' || n.type === 'if' || n.type === 'done' || n.type === 'fail' ? null : n.next));
   }
   /** A chain of boxes from a slot down: each box, a [+] under it, and where an ended branch goes. */
   function chain(slot, key, inWait, names) {
@@ -3829,27 +5445,27 @@ function setEventsHeight(px) {
     for (let guard = 0; guard < 200; guard++) {
       const n = s.get();
       if (!n) {
-        col.append(plus(k, s), h('div', { class: 'fl-end' }, inWait ? '↩ обратно към „Чакай“ над него' : 'край на събитията'));
+        col.append(plus(k, s), h('div', { class: 'fl-end' }, inWait ? '↩ back to the "Wait" above' : 'end of the events'));
         return col;
       }
       const here = s;
       col.append(h('div', { class: 'fl-box ' + n.type },
         ...boxBody(n, names),
-        h('button', { type: 'button', class: 'fl-del', title: 'Махни кутията', onclick: () => remove(n, here) }, icon('x'))));
-      if (n.type === 'done') return col;
+        h('button', { type: 'button', class: 'fl-del', title: 'Remove the box', onclick: () => remove(n, here) }, icon('x'))));
+      if (n.type === 'done' || n.type === 'fail') return col;
       if (n.type === 'wait') {
         col.append(h('div', { class: 'fl-branches' },
           ...n.branches.map((b, i) => h('div', { class: 'fl-branch' },
-            h('div', { class: 'fl-when' }, h('span', {}, 'когато'), eventEditor(b, names),
-              n.branches.length > 1 ? h('button', { type: 'button', class: 'fl-del', title: 'Махни това събитие', onclick: () => edit('delb', () => { n.branches.splice(i, 1); }) }, icon('x')) : null),
+            h('div', { class: 'fl-when' }, h('span', {}, 'when'), eventEditor(b, names),
+              n.branches.length > 1 ? h('button', { type: 'button', class: 'fl-del', title: 'Remove this event', onclick: () => edit('delb', () => { n.branches.splice(i, 1); }) }, icon('x')) : null),
             chain({ get: () => b.next, set: (v) => { b.next = v; } }, `${n.id}.b${i}`, true, names))),
-          h('button', { type: 'button', class: 'fl-more', onclick: () => edit('addb', () => { n.branches.push({ event: { kind: 'miss' }, next: null }); }) }, icon('plus'), 'събитие')));
+          h('button', { type: 'button', class: 'fl-more', onclick: () => edit('addb', () => { n.branches.push({ event: { kind: 'miss' }, next: null }); }) }, icon('plus'), 'event')));
         return col;
       }
       if (n.type === 'if') {
         col.append(h('div', { class: 'fl-branches' },
-          h('div', { class: 'fl-branch' }, h('div', { class: 'fl-when yes' }, 'да'), chain({ get: () => n.yes, set: (v) => { n.yes = v; } }, n.id + '.yes', inWait, names)),
-          h('div', { class: 'fl-branch' }, h('div', { class: 'fl-when no' }, 'не'), chain({ get: () => n.no, set: (v) => { n.no = v; } }, n.id + '.no', inWait, names))));
+          h('div', { class: 'fl-branch' }, h('div', { class: 'fl-when yes' }, 'yes'), chain({ get: () => n.yes, set: (v) => { n.yes = v; } }, n.id + '.yes', inWait, names)),
+          h('div', { class: 'fl-branch' }, h('div', { class: 'fl-when no' }, 'no'), chain({ get: () => n.no, set: (v) => { n.no = v; } }, n.id + '.no', inWait, names))));
         return col;
       }
       const node = n;
@@ -3859,13 +5475,13 @@ function setEventsHeight(px) {
     }
     return col;
   }
-  const body = eventsBody;
+  const body = $('[data-events-body]');
   function render() {
-    if (eventsBox.hidden) return;
+    if (!dockOpen('events')) return;
     const names = flowNames();
     const r = root();
     const boxes = countBoxes(r) - 1;
-    $('[data-events-count]').textContent = boxes > 0 ? `${boxes} ${boxes === 1 ? 'кутия' : 'кутии'}${hasDone(r) ? ' · нивото свършва от тях' : ''}` : 'още няма кутии';
+    $('[data-events-count]').textContent = boxes > 0 ? `${boxes} ${boxes === 1 ? 'box' : 'boxes'}${hasDone(r) ? ' · they end the level' : ''}` : 'no boxes yet';
     body.innerHTML = '';
     body.append(chain({ get: () => r, set: () => {} }, 'root', false, names));
     // the start box cannot be removed
@@ -3880,10 +5496,10 @@ function setEventsHeight(px) {
 }
 
 function deleteCharacter(ch) {
-  if (!confirm(`Да изтрия ли героя „${ch.name}“? Махам го и от тази сцена.`)) return false;
+  if (!confirm(`Delete the character "${ch.name}"? It is also removed from this scene.`)) return false;
   library.characters = library.characters.filter((x) => x !== ch);
   if (scene.characters.some((a) => a.character === ch.id)) change('del-char', () => { scene.characters = scene.characters.filter((a) => a.character !== ch.id); });
-  for (const st of ch.states) for (const f of st.frames) removeImageIfUnused(f);
+  api('DELETE', 'characters/' + ch.id).catch((e) => flash('Not deleted: ' + e.message, true));   // its folder, with the frames
   saveLibrary();
   select(null);
   renderLibrary();
@@ -3891,7 +5507,13 @@ function deleteCharacter(ch) {
 }
 
 // ---------------------------------------------------------------- the item editor (in the items work place)
-function openItemEditor(item) {
+/** A new item before it has a picture: what the item editor starts from for "+ New". */
+function newItemDraft() {
+  return { id: uniqueId('item', library.items.map((x) => x.id)), name: 'New item', description: '', image: null, w: 0, h: 0, size: 120,
+    body: 'dynamic', friction: 0.6, bounce: 0.1, density: 1, detail: 1.5, outline: [] };
+}
+/** The item's window. isNew: not in the library yet; Save adds it, Close leaves nothing behind. */
+function openItemEditor(item, isNew = false) {
   if (closeEditor) closeEditor();
   showSpace('items');
   const modal = itemsView;
@@ -3900,43 +5522,55 @@ function openItemEditor(item) {
   /** @type {null | { i?: number, nail?: boolean }} */
   let dragPoint = null;
   modal.innerHTML = '';
-  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Зелено: очертанието за физиката. Влачи точка, за да я местиш; двоен клик върху линията добавя точка; десен клик (или Alt + клик) маха точка.'));
+  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Green: the outline for physics. Drag a point to move it; double click on the line adds a point; right click (or Alt + click) removes a point.'));
   const c2 = /** @type {HTMLCanvasElement} */ (view2.querySelector('canvas'));
   const g = /** @type {CanvasRenderingContext2D} */ (c2.getContext('2d'));
   const info = h('p', { class: 'hint' });
   const warn = h('p', { class: 'warn' });
-  const thumbImg = h('img', { class: 'thumb', src: DATA + work.image, alt: '' });
+  const thumbImg = h('img', { class: 'thumb', src: work.image ? dataUrl(work.image) : '', alt: '', hidden: !work.image });
+  const sizeTag = h('b', {}, work.image ? `${work.w}×${work.h}` : '');
+  const pictureLabel = h('span', {}, work.image ? 'Change the picture' : 'Pick a picture');
 
   // hanging: how firmly the nail holds (the nail point itself is dragged on the picture)
   const hangBox = h('div', { class: 'hang-box' },
-    h('p', { class: 'hint' }, 'Виси на кафявото пиронче: влачи го по картинката, за да избереш откъде се държи.'),
-    field('Сила, която го откача', work.grip ?? NAIL_GRIP, (v) => { if (v === NAIL_GRIP) delete work.grip; else work.grip = v; }, { tip: 'Колко пъти теглото си издържа пиронът, преди да го пусне. 0: никога не пада. 10: пада и от скок отстрани. 30: скок отстрани го люлее, котето отгоре го сваля. 80: почти не пада.', kind: 'range', min: 0, max: 80, step: 1 }),
-    field('Колко се клати', work.swing ?? SWING, (v) => { if (v === SWING) delete work.swing; else work.swing = v; }, { tip: 'Колко дълго се люлее, след като го бутнат: 0 спира веднага, 5 обичайно, 10 се люлее дълго. Колко силно го завърта ударът зависи от теглото (плътността): по-лекият се завърта повече.', kind: 'range', min: 0, max: 10, step: 0.5 }),)
+    h('p', { class: 'hint' }, 'Hangs on the brown nail: drag it over the picture to choose where it is held.'),
+    field('Force that knocks it off', work.grip ?? NAIL_GRIP, (v) => { if (v === NAIL_GRIP) delete work.grip; else work.grip = v; }, { tip: 'How many times its own weight the nail holds before letting go. 0: never falls. 10: falls even from a jump at the side. 30: a jump at the side swings it, the kitten on top knocks it down. 80: hardly ever falls.', kind: 'range', min: 0, max: 80, step: 1 }),
+    field('How much it swings', work.swing ?? SWING, (v) => { if (v === SWING) delete work.swing; else work.swing = v; }, { tip: 'How long it swings after a push: 0 stops at once, 5 is usual, 10 swings for long. How hard a hit turns it depends on the weight (density): a lighter one turns more.', kind: 'range', min: 0, max: 10, step: 0.5 }),)
   hangBox.hidden = work.body !== 'hang';
   const form = h('form', { onsubmit: (e) => e.preventDefault() },
-    h('h3', {}, 'Предмет'),
-    field('Име', work.name, (v) => { work.name = v; }, { kind: 'text' }),
-    field('Описание', work.description, (v) => { work.description = v; }, { kind: 'area' }),
-    h('div', { class: 'field' }, h('span', {}, 'Картинка', h('b', {}, `${work.w}×${work.h}`)), thumbImg,
-      h('label', { class: 'add' }, 'Смени картинката', h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
+    h('h3', {}, 'Item'),
+    field('Name', work.name, (v) => { work.name = v; }, { kind: 'text' }),
+    field('Description', work.description, (v) => { work.description = v; }, { kind: 'area' }),
+    h('div', { class: 'field' }, h('span', {}, 'Picture', sizeTag), thumbImg,
+      h('label', { class: 'add' }, pictureLabel, h('input', { type: 'file', accept: PICTURES, hidden: true, onchange: async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        const path = await uploadPng(file);
+        const path = await uploadPng(file, 'items/' + work.id);
         const im = await loadImage(path);
-        const ratio = work.size / work.w;
+        const first = !work.image;
+        const ratio = first ? 0 : work.size / work.w;
         work.image = path;
         work.w = im.naturalWidth;
         work.h = im.naturalHeight;
-        work.size = Math.round(work.w * ratio);
-        thumbImg.setAttribute('src', DATA + path);
+        if (first) {
+          // the first picture of a new item: its size, how finely it is traced and, if not given yet, its name
+          work.size = Math.round(Math.min(work.w, 220));
+          work.detail = round(Math.max(1.5, Math.hypot(work.w, work.h) / 90), 1);
+          if (work.name === 'New item') work.name = file.name.replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ');
+        } else work.size = Math.round(work.w * ratio);
+        thumbImg.setAttribute('src', dataUrl(path));
+        thumbImg.hidden = false;
+        sizeTag.textContent = `${work.w}×${work.h}`;
+        pictureLabel.textContent = 'Change the picture';
         await retrace();
+        if (first) { const nameBox = /** @type {HTMLInputElement | null} */ (form.querySelector('input[type=text]')); if (nameBox) nameBox.value = work.name; }
       } }))),
-    field('Ширина в сцената (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
+    field('Width in the scene (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
     h('hr'),
-    h('h4', {}, 'Физика'),
-    h('div', { class: 'field' }, h('span', {}, 'Вид'),
+    h('h4', {}, 'Physics'),
+    h('div', { class: 'field' }, h('span', {}, 'Kind'),
       h('div', { class: 'radio' },
-        ...[['static', 'Неподвижен (като мебел)'], ['dynamic', 'Пада и се бута'], ['hang', 'Закачен и се бута']].map(([v, text]) => {
+        ...[['static', 'Static (like furniture)'], ['dynamic', 'Falls and can be pushed'], ['hang', 'Hanging and can be pushed']].map(([v, text]) => {
           const r = h('input', { type: 'radio', name: 'body', value: v });
           r.checked = work.body === v;
           r.addEventListener('change', () => {
@@ -3947,31 +5581,31 @@ function openItemEditor(item) {
           return h('label', {}, r, text);
         }))),
     hangBox,
-    field('Триене', work.friction, (v) => { work.friction = v; }, { tip: 'Колко хлъзгав е предметът: 0 се плъзга като лед, 1 спира веднага.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Отскок', work.bounce, (v) => { work.bounce = v; }, { tip: 'Колко отскача, като падне или го ударят: 0 не отскача, 1 подскача като топка.', kind: 'range', min: 0, max: 1, step: 0.05 }),
-    field('Тегло (плътност)', work.density, (v) => { work.density = v; }, { tip: 'Колко тежък е за размера си: тежкият трудно се бута и завърта, лекият лесно.', kind: 'range', min: 0.1, max: 5, step: 0.1 }),
-    field('Котето скача през него отдолу', !!work.passBelow, (v) => { if (v) work.passBelow = true; else delete work.passBelow; }, { kind: 'check' }),
-    h('p', { class: 'hint' }, 'За рафт или маса: котето минава през предмета, като скача отдолу, и стъпва отгоре му. Отстрани и отгоре е твърд. Само за котето: другите предмети не минават.'),
+    field('Friction', work.friction, (v) => { work.friction = v; }, { tip: 'How slippery the item is: 0 slides like ice, 1 stops at once.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Bounce', work.bounce, (v) => { work.bounce = v; }, { tip: 'How much it bounces when it falls or is hit: 0 not at all, 1 like a ball.', kind: 'range', min: 0, max: 1, step: 0.05 }),
+    field('Weight (density)', work.density, (v) => { work.density = v; }, { tip: 'How heavy it is for its size: a heavy one is hard to push and turn, a light one easy.', kind: 'range', min: 0.1, max: 5, step: 0.1 }),
+    field('The kitten jumps through it from below', !!work.passBelow, (v) => { if (v) work.passBelow = true; else delete work.passBelow; }, { kind: 'check' }),
+    h('p', { class: 'hint' }, 'For a shelf or a table: the kitten passes through the item when jumping from below and lands on top. From the sides and above it is solid. Only for the kitten: other items do not pass.'),
     h('hr'),
-    h('h4', {}, 'Чупене'),
-    field('Чупи се', !!work.breakable, (v) => { work.breakable = v; }, { kind: 'check' }),
-    field('Здравина', work.strength ?? 6, (v) => { work.strength = v; }, { tip: 'Колко силен удар издържа, преди да се счупи, в м/с: чаша около 4, кутия около 12. Важи само с „Чупи се“.', kind: 'range', min: 1, max: 20, step: 0.5, suffix: ' м/с' }),
-    field('Чупи се от удар с котето', work.kittenBreaks !== false, (v) => { work.kittenBreaks = v; }, { kind: 'check' }),
-    h('p', { class: 'hint' }, 'Без „удар с котето“ котето не може да го счупи, като скочи върху него: трябва да го бутне, за да падне и да се счупи. Чупят се само предметите, които падат и се бутат.'),
+    h('h4', {}, 'Breaking'),
+    field('Breaks', !!work.breakable, (v) => { work.breakable = v; }, { kind: 'check' }),
+    field('Strength', work.strength ?? 6, (v) => { work.strength = v; }, { tip: 'How hard a hit it takes before breaking, in m/s: a cup about 4, a box about 12. Only with "Breaks".', kind: 'range', min: 1, max: 20, step: 0.5, suffix: ' m/s' }),
+    field('Breaks when the kitten hits it', work.kittenBreaks !== false, (v) => { work.kittenBreaks = v; }, { kind: 'check' }),
+    h('p', { class: 'hint' }, 'Without "kitten hits it" the kitten cannot break it by jumping on it: it has to push it so it falls and breaks. Only items that fall and can be pushed break.'),
     h('hr'),
-    h('h4', {}, 'Очертание за физиката'),
-    field('Подробност', work.detail, (v) => { work.detail = v; retrace(); }, { tip: 'Колко точно зеленото очертание (тялото за физиката) следва картинката: по-малко е по-точно, но с повече точки. Плъзгачът очертава наново и маха ръчните промени.', kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
-    field('покажи частите за физиката', showPieces, (v) => { showPieces = v; }, { kind: 'check' }),
+    h('h4', {}, 'Outline for physics'),
+    field('Detail', work.detail, (v) => { work.detail = v; retrace(); }, { tip: 'How closely the green outline (the physics body) follows the picture: less is closer but with more points. The slider traces it again and drops manual changes.', kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
+    field('show the physics parts', showPieces, (v) => { showPieces = v; }, { kind: 'check' }),
     info, warn,
     h('div', { class: 'actions' },
-      h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteItem(item)) close(); } }, 'Изтрий'),
+      isNew ? null : h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteItem(item)) close(); } }, 'Delete'),
       h('span', { style: 'flex:1' }),
-      h('button', { type: 'button', onclick: () => close() }, 'Затвори'),
-      h('button', { type: 'button', class: 'primary', onclick: save }, 'Запази')),
+      h('button', { type: 'button', onclick: () => close() }, 'Close'),
+      h('button', { type: 'button', class: 'primary', onclick: save }, 'Save')),
   );
   modal.append(
     h('div', { class: 'items-head' },
-      h('button', { type: 'button', class: 'ghost', onclick: () => close() }, icon('arrow-left'), 'Към сцената'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => close() }, icon('arrow-left'), 'Back to the scene'),
       h('h3', {}, item.name)),
     h('div', { class: 'dialog' }, view2, form));
 
@@ -3980,8 +5614,10 @@ function openItemEditor(item) {
     work.outline = outlineFromAlpha(alpha, w, hh, work.detail);
   }
   function save() {
+    if (!work.image) { flash('Pick a picture for the item first', true); return; }
     if (work.body !== 'hang') for (const key of ['nail', 'grip', 'swing']) { delete work[key]; delete item[key]; }
     Object.assign(item, work);
+    if (isNew) { library.items.push(item); isNew = false; sel = { kind: 'item', id: item.id }; }
     saveLibrary();
     renderLibrary();
     renderPanel();
@@ -3989,6 +5625,8 @@ function openItemEditor(item) {
     close();
   }
   function close() {
+    // a new item closed without saving: its folder (with the picture picked) goes away again
+    if (isNew && work.image) api('DELETE', 'items/' + work.id).catch(() => {});
     cancelAnimationFrame(raf);
     window.removeEventListener('keydown', onKey, true);
     closeEditor = null;
@@ -4099,8 +5737,8 @@ function openItemEditor(item) {
       g.strokeRect(x - 3.5, y - 3.5, 7, 7);
     }
     if (work.body === 'hang' && work.nail) { const [x, y] = P(work.nail); drawNail(x, y, 8, g); }
-    info.textContent = `${work.outline.length} точки · ${crosses ? '—' : convexPieces(work.outline).length} части за физиката`;
-    warn.textContent = crosses ? 'Очертанието пресича само себе си: оправи точките или очертай наново.' : '';
+    info.textContent = `${work.outline.length} points · ${crosses ? '—' : convexPieces(work.outline).length} physics parts`;
+    warn.textContent = crosses ? 'The outline crosses itself: fix the points or trace it again.' : '';
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -4124,11 +5762,11 @@ function openGuide(first = GUIDE[0].id) {
   const body = h('div', { class: 'guide-body' });
   const nav = h('nav', { class: 'guide-nav' }, ...GUIDE.map((sec) => h('button', { type: 'button', 'data-sec': sec.id, onclick: () => show(sec.id) }, sec.title)));
   const wrap = h('div', { class: 'guide-wrap', onpointerdown: (e) => { if (e.target === wrap) close(); } },
-    h('div', { class: 'guide', role: 'dialog', 'aria-label': 'Ръководство' },
+    h('div', { class: 'guide', role: 'dialog', 'aria-label': 'Guide' },
       h('div', { class: 'guide-head' },
-        h('h3', {}, 'Ръководство'),
-        h('button', { type: 'button', class: 'accent', onclick: () => { close(); startTour(); } }, icon('map'), 'Обиколка'),
-        h('button', { type: 'button', class: 'icon-only ghost', 'aria-label': 'Затвори', onclick: () => close() }, icon('x'))),
+        h('h3', {}, 'Guide'),
+        h('button', { type: 'button', class: 'accent', onclick: () => { close(); startTour(); } }, icon('map'), 'Tour'),
+        h('button', { type: 'button', class: 'icon-only ghost', 'aria-label': 'Close', onclick: () => close() }, icon('x'))),
       h('div', { class: 'guide-main' }, nav, body)));
   function show(id) {
     const sec = GUIDE.find((g) => g.id === id) || GUIDE[0];
@@ -4154,8 +5792,9 @@ function startTour() {
   document.body.append(layer);
   // what a step needs to be visible: the scene with nothing open, or a tab on the right
   const prep = (key) => {
-    if (key === 'home') { if (closeEditor) closeEditor(); select(null); eventsBox.hidden = true; }
+    if (key === 'home') { if (closeEditor) closeEditor(); select(null); docksOpen.clear(); renderDock(); }
     else if (key?.startsWith('tab:')) { if (closeEditor) closeEditor(); showTab(key.slice(4)); }
+    else if (key?.startsWith('dock:')) { if (closeEditor) closeEditor(); openDock(key.slice(5)); }
   };
   function go(step) {
     i += step;
@@ -4168,14 +5807,14 @@ function startTour() {
     const st = TOUR[i];
     const last = i === TOUR.length - 1;
     card.replaceChildren(
-      h('div', { class: 'tour-count' }, `${i + 1} от ${TOUR.length}`),
+      h('div', { class: 'tour-count' }, `${i + 1} of ${TOUR.length}`),
       h('h4', {}, st.title),
       h('p', {}, st.text),
       h('div', { class: 'tour-actions' },
-        h('button', { type: 'button', class: 'ghost', onclick: () => close() }, last ? 'Затвори' : 'Спри'),
+        h('button', { type: 'button', class: 'ghost', onclick: () => close() }, last ? 'Close' : 'Stop'),
         h('span', { class: 'spacer' }),
-        i ? h('button', { type: 'button', onclick: () => go(-1) }, 'Назад') : null,
-        h('button', { type: 'button', class: 'accent', onclick: () => go(1) }, last ? 'Готово' : 'Напред')));
+        i ? h('button', { type: 'button', onclick: () => go(-1) }, 'Back') : null,
+        h('button', { type: 'button', class: 'accent', onclick: () => go(1) }, last ? 'Done' : 'Next')));
     const el = st.target ? document.querySelector(st.target) : null;
     const r = el?.getBoundingClientRect();
     const W = innerWidth;
@@ -4221,8 +5860,10 @@ function startTour() {
 function renderSoundButton() {
   const b = $('[data-act=sound]');
   if (!b) return;
-  b.innerHTML = ICONS[isMuted() ? 'volume-x' : 'volume-2'];
-  b.dataset.tip = isMuted() ? 'Пусни звука (M)' : 'Спри звука (M)';
+  const pic = hud()[isMuted() ? 'btnSoundOff' : 'btnSoundOn'];
+  b.classList.toggle('hud-pic', !!pic);
+  b.innerHTML = pic ? `<img src="${dataUrl(pic)}" alt="">` : ICONS[isMuted() ? 'volume-x' : 'volume-2'];
+  b.dataset.tip = isMuted() ? 'Sound on (M)' : 'Sound off (M)';
 }
 function toggleSound() {
   setMuted(!isMuted());
@@ -4237,6 +5878,7 @@ const ACTS = {
   guide: () => openGuide(),
   undo, redo,
   fit: fitView,
+  depth: () => toggleDepthView(),
   zoom100: () => { const cw = canvasW(); const ch = canvasH(); const cx = view.x + cw / 2 / view.z; const cy = view.y + ch / 2 / view.z; view.z = 1; view.x = cx - cw / 2; view.y = cy - ch / 2; },
   play: () => (mode === 'play' ? stopPlay() : startPlay()),
   stop: stopPlay,
@@ -4244,6 +5886,7 @@ const ACTS = {
   sound: () => toggleSound(),
   keep: () => { $('[data-done]').hidden = true; },
   next: nextLevel,
+  build: () => buildGame().catch((e) => flash('Not built: ' + e.message, true)),
   save: saveScene,
   'new-scene': () => newScene(false),
   'copy-scene': () => newScene(true),
@@ -4270,6 +5913,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !menu.hidden) { openMenu(false); return; }
   if (typing || space !== 'scene') return;
   if (mode === 'play') {
+    if (playKey(e)) { e.preventDefault(); return; }
     if (e.key === 'r' || e.key === 'R') restartKitten();
     else if (e.key === 'm' || e.key === 'M') toggleSound();
     else if (!playerOnly && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) stopPlay();
@@ -4291,11 +5935,12 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (draft) { draft = null; } else select(null); return; }
   if (e.key === 'Enter' && draft) { finishDraft(); return; }
   if (e.key === 'Backspace' && draft) { draft.points.pop(); if (!draft.points.length) draft = null; e.preventDefault(); return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay' || sel?.kind === 'place') { e.preventDefault(); removeSelected(); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay' || sel?.kind === 'place' || sel?.kind === 'control') { e.preventDefault(); removeSelected(); } return; }
   const k = e.key.toLowerCase();
   if (k === 'v') setTool('select');
   else if (k === 'l') setTool('line');
   else if (k === 'p') startPlay();
+  else if (k === 'd') toggleDepthView();
   else if (k === 'f' && sel?.kind === 'placed') { const p = selected(); if (p) { pushUndo(); p.flip = !p.flip; renderPanel(); startSettle(); } }
   else if (e.key.startsWith('Arrow')) {
     const thing = selected();
@@ -4331,31 +5976,39 @@ function renderAll() {
 // ---------------------------------------------------------------- start
 (async function start() {
   icons();
-  for (const el of $$('.toolbar [title], .topbar [title], .helpbar [title], .inspector .close')) {
-    el.dataset.tip = el.getAttribute('title') || '';
+  // a tab's tip: its name as a title, then what it is for (the first line of its title, then the rest)
+  const tabTip = h('div', { class: 'tab-tip', hidden: true });
+  $('.tabs').append(tabTip);
+  let tipTimer = 0;                     // the tip shows only after the pointer rests on a tab a moment
+  for (const el of $$('.tabs [title]')) {
+    const [name, ...rest] = (el.getAttribute('title') || '').split('\n');
     el.removeAttribute('title');
+    el.addEventListener('mouseenter', () => {
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => { tabTip.replaceChildren(h('b', {}, name), rest.join(' ')); tabTip.hidden = false; }, 750);
+    });
+    el.addEventListener('mouseleave', () => { clearTimeout(tipTimer); tabTip.hidden = true; });
   }
   setTool('select');
-  try { if (localStorage.getItem('ak-editor-events') === '1') eventsBox.hidden = false; } catch { /* closed */ }
-  setEventsHeight(eventsH);
   showSpace('scene');
-  showTab(['scene', 'items', 'characters', 'overlays', 'goals'].includes(rightTab) ? rightTab : 'items');
-  readOnly = !(await fetch('/api/scenes').then((r) => r.ok && !!r.headers.get('content-type')?.includes('json')).catch(() => false));
+  showTab(['scene', 'items', 'characters', 'overlays', 'hud', 'order', 'controls'].includes(rightTab) ? rightTab : 'items');
+  readOnly = !!BUILD || !(await fetch('/api/scenes').then((r) => r.ok && !!r.headers.get('content-type')?.includes('json')).catch(() => false));
   try {
     library = await api('GET', 'library');
     library.items ||= [];
     library.backgrounds ||= [];
     library.characters ||= [];
     library.overlayItems ||= [];
+    applyHud();
     sceneList = await api('GET', 'scenes');
     levelOrder = (await api('GET', 'levels').catch(() => ({}))).order || [];
     if (!levelOrder.length) levelOrder = sceneList.map((s) => s.id);   // no order yet: the scenes as they are listed
   } catch (e) {
-    flash('Няма връзка със сървъра: пусни python3 editor/server.py', true);
+    flash('No connection to the server: run python3 editor/server.py', true);
   }
   // a link can name the scene and start it at once (for a phone): ?scene=<id>&play
   const link = new URLSearchParams(location.search);
-  let wanted = link.get('scene');
+  let wanted = BUILD ? levelOrder[0] : link.get('scene');
   if (!wanted) try { wanted = localStorage.getItem('ak-editor-scene'); } catch { /* fine */ }
   const first = sceneList.find((s) => s.id === wanted) || sceneList[0];
   if (first) await openScene(first.id);
@@ -4363,7 +6016,7 @@ function renderAll() {
   fitView();
   renderAll();
   requestAnimationFrame(loop);
-  if (link.has('play')) {
+  if (link.has('play') || BUILD) {
     playerOnly = true;
     $('[data-app]').classList.add('player');
     document.title = (scene.name || 'Angle Kittens') + ' · Angle Kittens';

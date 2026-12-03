@@ -1,0 +1,166 @@
+{
+ "name": "Kitten",
+ "description": "The kitten the child plays with.",
+ "size": 80.9,
+ "controllable": true,
+ "jump": 9,
+ "bounce": 0.02,
+ "weight": 1,
+ "states": [
+  {
+   "id": "idle",
+   "name": "stands",
+   "frames": [
+    "kitten-idle-0.png",
+    "kitten-idle-1.png",
+    "kitten-idle-2.png",
+    "kitten-idle-3.png",
+    "kitten-idle-4.png",
+    "kitten-idle-5.png",
+    "kitten-idle-6.png",
+    "kitten-idle-7.png"
+   ],
+   "fps": 4,
+   "loop": true
+  },
+  {
+   "id": "run",
+   "name": "runs",
+   "frames": [
+    "kitten-run-0.png",
+    "kitten-run-1.png",
+    "kitten-run-2.png",
+    "kitten-run-3.png",
+    "kitten-run-4.png",
+    "kitten-run-5.png",
+    "kitten-run-6.png",
+    "kitten-run-7.png"
+   ],
+   "fps": 12,
+   "loop": true
+  },
+  {
+   "id": "jump",
+   "name": "jumps",
+   "frames": [
+    "kitten-jump-0.png",
+    "kitten-jump-1.png",
+    "kitten-jump-2.png",
+    "kitten-jump-3.png",
+    "kitten-jump-4.png",
+    "kitten-jump-5.png",
+    "kitten-jump-6.png",
+    "kitten-jump-7.png"
+   ],
+   "fps": 10,
+   "loop": false
+  },
+  {
+   "id": "tumble",
+   "name": "tumbles",
+   "frames": [
+    "kitten-tumble-0.png",
+    "kitten-tumble-1.png",
+    "kitten-tumble-2.png",
+    "kitten-tumble-3.png"
+   ],
+   "fps": 10,
+   "loop": true
+  },
+  {
+   "id": "crash",
+   "name": "crashes",
+   "frames": [
+    "kitten-crash-0.png",
+    "kitten-crash-1.png",
+    "kitten-crash-2.png",
+    "kitten-crash-3.png"
+   ],
+   "fps": 9,
+   "loop": false
+  },
+  {
+   "id": "dizzy",
+   "name": "dizzy",
+   "frames": [
+    "kitten-dizzy-0.png",
+    "kitten-dizzy-1.png",
+    "kitten-dizzy-2.png",
+    "kitten-dizzy-3.png",
+    "kitten-dizzy-4.png",
+    "kitten-dizzy-5.png",
+    "kitten-dizzy-6.png",
+    "kitten-dizzy-7.png"
+   ],
+   "fps": 5,
+   "loop": false
+  },
+  {
+   "id": "happy",
+   "name": "happy",
+   "frames": [
+    "kitten-happy-0.png",
+    "kitten-happy-1.png",
+    "kitten-happy-2.png"
+   ],
+   "fps": 3,
+   "loop": true
+  },
+  {
+   "id": "sad",
+   "name": "sad",
+   "frames": [
+    "kitten-sad-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "proud",
+   "name": "proud",
+   "frames": [
+    "kitten-proud-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "surprised",
+   "name": "surprised",
+   "frames": [
+    "kitten-surprised-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "sleep",
+   "name": "sleeps",
+   "frames": [
+    "kitten-sleep-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "sit",
+   "name": "sits",
+   "frames": [
+    "kitten-sit-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  },
+  {
+   "id": "wink",
+   "name": "winks",
+   "frames": [
+    "kitten-wink-0.png"
+   ],
+   "fps": 6,
+   "loop": true
+  }
+ ],
+ "defaultState": "idle",
+ "talkState": null
+}

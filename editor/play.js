@@ -90,7 +90,12 @@ export function itemScale(item, placed) {
  * Builds the physics for a scene. With `kitten: false` only the things are simulated
  * (the editor uses that to let placed things fall and settle).
  */
-export function buildWorld(pl, scene, library, { kitten = true, breaking = kitten } = {}) {
+/**
+ * player: the playing character's { size (against the kitten's), weight, bounce }; without it the scene's kitten settings.
+ * others: more kittens, each { x, y (its middle), size, weight, bounce, friction }: they share the stars and the bonuses
+ * (sim.kittens); until moved they stand like things (setPassive).
+ */
+export function buildWorld(pl, scene, library, { kitten = true, breaking = kitten, player = null, others = [] } = {}) {
   const m = (x, y) => ({ x: x / PPM, y: y / PPM });
   const world = new pl.World({ gravity: { x: 0, y: scene.gravity ?? 14 } });
   const items = new Map(library.items.map((it) => [it.id, it]));
@@ -111,6 +116,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
 
   // the solids drawn over the background: ground lines and closed shapes, invisible in the game
   for (const s of scene.solids || []) {
+    if (s.cloth && s.kind !== 'shape') continue;   // a cloth is built below: it moves
     const closed = s.kind === 'shape';
     const pts = spaced(solidPoints(s), 1.5, closed);
     if (pts.length < 2 || (closed && pts.length < 3)) continue;
@@ -124,11 +130,11 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     } else {
       for (const piece of convexPieces(pts)) body.createFixture(new pl.Polygon(piece.map(([x, y]) => ({ x: x / PPM, y: y / PPM }))), opt);
     }
-    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'форма' : 'земя'), passBelow: !closed && s.passBelow !== false });
+    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'shape' : 'ground'), passBelow: !closed && s.passBelow !== false });
   }
   for (const placed of scene.placed) {
     const item = items.get(placed.item);
-    if (!item) continue;
+    if (!item || isClothPicture(placed)) continue;   // a picture placed as a cloth is built below: it moves
     // a decoration (interaction off, like a clock on the wall): drawn where it is placed, but it has no shape,
     // so the kitten and the other things pass it by, and it does not fall
     if (placed.interactive === false) {
@@ -169,15 +175,268 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     }
     bodies.push({ body, placed, item, nail });
   }
-  const cat = kitten ? createKitten(pl, world, scene) : null;
+  addLifts(pl, world, scene, bodies);
+  const cloths = (scene.solids || []).filter((s) => s.cloth && s.kind !== 'shape').map((s, i) => buildCloth(pl, world, s, i, spaced(solidPoints(s), 2, false)));
+  for (const placed of scene.placed.filter((p) => isClothPicture(p) && items.has(p.item))) {
+    cloths.push(clothOfPicture(pl, world, placed, items.get(placed.item), cloths.length));
+  }
+  const cat = kitten ? createKitten(pl, world, scene, player) : null;
+  const kittens = cat ? [cat, ...others.map((o) => {
+    const k = createKitten(pl, world, { ...scene, kitten: { x: o.x, y: o.y } }, o);
+    Object.assign(k, { won: cat.won, lost: cat.lost, bonus: cat.bonus, goals: cat.goals });   // one set of stars for all
+    k.setPassive(true, o.friction);
+    return k;
+  })] : [];
   const bonuses = scene.placed.filter((p) => p.bonus && items.has(p.item)).length;
-  const sim = { world, bodies, kitten: cat, shards: [], stars: starsOf(scene), bonuses, update: (/** @type {number} */ dt) => {} };
+  // kitten: the one being moved (the editor switches it); kittens: all of them
+  const sim = { world, bodies, cloths, kitten: cat, kittens, shards: [], stars: starsOf(scene), bonuses, update: (/** @type {number} */ dt) => {} };
   const steps = [];
   if (breaking) steps.push(addBreaking(pl, sim, scene));
   if (breaking) steps.push(addNails(sim, scene));
   if (cat) steps.push(addBonuses(sim));
+  if (cat) addTouches(sim);
+  if (cat && cloths.length) steps.push(addClothGrab(pl, sim));
+  if (cloths.some((c) => c.drape)) steps.push(addDrapes(sim));
   sim.update = (dt) => { for (const step of steps) step(dt); };
   return sim;
+}
+
+// ---------------------------------------------------------------- lift (a pulley)
+export const LIFT_MIN = 30;             // scene pixels: the shortest a lift's rope gets (a basket stops under its wheel)
+
+/**
+ * The lifts of a scene: two placed baskets with pulley: { with: the other basket's id, top: the wheels' height },
+ * each naming the other (a copy of one basket names a basket that does not name it back, so it is no lift).
+ */
+export function liftPairs(placed) {
+  const out = [];
+  for (const a of placed) {
+    const b = a.pulley && placed.find((p) => p.id === a.pulley.with);
+    if (b && b.pulley?.with === a.id && a.id < b.id) out.push([a, b]);
+  }
+  return out;
+}
+/** Where a lift basket's rope is tied: the middle of its top edge, in scene pixels. */
+export function liftHook(item, placed, x, y) {
+  const { ky } = itemScale(item, placed);
+  return { x, y: y - (item.h * ky) / 2 };
+}
+/**
+ * A lift: one rope over two wheels, a basket at each end. What goes down on one side pulls the other side up
+ * (the kitten landing in a basket lifts what is in the other). The baskets stay level and move gently, and neither
+ * comes nearer its wheel than LIFT_MIN.
+ */
+function addLifts(pl, world, scene, bodies) {
+  for (const [a, b] of liftPairs(scene.placed)) {
+    const A = bodies.find((x) => x.placed === a);
+    const B = bodies.find((x) => x.placed === b);
+    if (!A?.body.isDynamic() || !B?.body.isDynamic()) continue;
+    const top = a.pulley.top / PPM;
+    const hook = (x) => { const p = x.body.getPosition(); const h = liftHook(x.item, x.placed, p.x * PPM, p.y * PPM); return { x: h.x / PPM, y: h.y / PPM }; };
+    const ha = hook(A);
+    const hb = hook(B);
+    const ga = { x: ha.x, y: top };
+    const gb = { x: hb.x, y: top };
+    const total = ha.y - top + (hb.y - top);
+    if (ha.y - top < LIFT_MIN / PPM || hb.y - top < LIFT_MIN / PPM) continue;   // a basket above its wheel: no lift
+    for (const x of [A, B]) { x.body.setFixedRotation(true); x.body.setLinearDamping(1.5); }
+    world.createJoint(new pl.PulleyJoint({ collideConnected: true }, A.body, B.body, ga, gb, ha, hb, 1));
+    const ground = world.createBody();
+    for (const [x, g] of [[A, ga], [B, gb]]) {
+      const h = x === A ? ha : hb;
+      world.createJoint(new pl.RopeJoint({ localAnchorA: g, localAnchorB: x.body.getLocalPoint(h), maxLength: total - LIFT_MIN / PPM, collideConnected: true }, ground, x.body));
+      // on a rail: straight up and down under its wheel, not swinging out when the kitten lands
+      world.createJoint(new pl.PrismaticJoint({ collideConnected: true }, ground, x.body, h, { x: 0, y: 1 }));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- cloth
+export const CLOTH_LINK = 14;           // scene pixels: the length of one piece of a cloth
+export const CLOTH_THICK = 5;
+const DRAPE_ROW = 12;                   // scene pixels between the rows of a cloth's hanging part
+const DRAPE_MIN = 3 * CLOTH_THICK;      // a cloth picture taller than this has a hanging part
+
+/** A thing placed as a cloth (a tablecloth picture): it takes part in the physics, as a cloth. */
+export const isClothPicture = (placed) => !!placed.cloth && placed.interactive !== false;
+
+/**
+ * A picture placed as a cloth: a straight cloth as long as the picture is wide, along its top edge. The parts that stick
+ * out over the table's edges hang down by themselves. Drawn as the picture bent along the cloth.
+ */
+function clothOfPicture(pl, world, placed, item, n) {
+  const { kx, ky } = itemScale(item, placed);
+  const w = item.w * Math.abs(kx);
+  const thick = item.h * ky;
+  const a = rad(placed.angle || 0);
+  const dy = -thick / 2 + CLOTH_THICK / 2;          // the cloth's middle line, near the picture's top edge
+  const cx = placed.x - dy * Math.sin(a);
+  const cy = placed.y + dy * Math.cos(a);
+  const ex = (Math.cos(a) * w) / 2;
+  const ey = (Math.sin(a) * w) / 2;
+  const cloth = buildCloth(pl, world, { id: placed.id, name: item.name, slide: placed.slide }, n, [[cx - ex, cy - ey], [cx + ex, cy + ey]]);
+  return Object.assign(cloth, { placed, item, thick, drape: thick > DRAPE_MIN ? makeDrape(cloth, thick) : null });
+}
+
+/**
+ * A cloth's hanging part (a picture taller than its line): a net of points under the line, a column under each end of
+ * its pieces. The top row is the line; the rows under it fall freely and hang, like the cloth in front of a table. The net
+ * does not stretch but folds as it likes; it stops on the ground lines and the screen's edges, and passes in front of
+ * the things (the table it hangs over).
+ */
+function makeDrape(cloth, drop) {
+  const top = clothPoints(cloth);
+  const n = Math.max(2, Math.round(drop / DRAPE_ROW));
+  const row = drop / n;
+  const gaps = top.slice(1).map(([x, y], i) => Math.hypot(x - top[i][0], y - top[i][1]));
+  const rows = Array.from({ length: n + 1 }, (_, r) => top.map(([x, y]) => ({ x, y: y + r * row, px: x, py: y + r * row })));
+  return { rows, row, gaps };
+}
+/** Each tick: the top row follows the line, the others fall and are held by their neighbours, then stop on the ground. */
+function addDrapes(sim) {
+  const { world } = sim;
+  const drapes = sim.cloths.filter((c) => c.drape);
+  const DAMP = 0.985;
+  // what the hanging part lands on: the ground lines and the screen's edges, not the things (it hangs in front of them)
+  const isGround = (f) => {
+    const ud = f.getBody().getUserData();
+    return ud?.kind === 'wall' || (ud?.kind === 'solid' && f.getType() === 'chain');
+  };
+  const hold = (a, b, rest, aFixed) => {          // no longer than rest: a cloth folds, it does not push
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    if (d <= rest || d < 1e-6) return;
+    const k = (d - rest) / d;
+    if (aFixed) { b.x -= dx * k; b.y -= dy * k; return; }
+    a.x += dx * k * 0.5; a.y += dy * k * 0.5;
+    b.x -= dx * k * 0.5; b.y -= dy * k * 0.5;
+  };
+  return (dt) => {
+    const g = world.getGravity();
+    const gx = g.x * PPM * dt * dt;
+    const gy = g.y * PPM * dt * dt;
+    for (const cl of drapes) {
+      const { rows, row, gaps } = cl.drape;
+      clothPoints(cl).forEach(([x, y], c) => { const p = rows[0][c]; if (p) { p.x = p.px = x; p.y = p.py = y; } });
+      for (let r = 1; r < rows.length; r++) {
+        for (const p of rows[r]) {
+          const vx = (p.x - p.px) * DAMP;
+          const vy = (p.y - p.py) * DAMP;
+          p.px = p.x; p.py = p.y;
+          p.x += vx + gx; p.y += vy + gy;
+        }
+      }
+      for (let it = 0; it < 6; it++) {
+        for (let r = 1; r < rows.length; r++) {
+          const up = rows[r - 1];
+          const here = rows[r];
+          for (let c = 0; c < here.length; c++) {
+            hold(up[c], here[c], row, r === 1);
+            if (c) hold(here[c - 1], here[c], gaps[c - 1], false);
+          }
+        }
+      }
+      // the ground: a point that went through a ground line stops on it
+      for (let r = 1; r < rows.length; r++) {
+        for (const p of rows[r]) {
+          if (Math.abs(p.x - p.px) + Math.abs(p.y - p.py) < 0.01) continue;
+          let hit = null;
+          world.rayCast({ x: p.px / PPM, y: p.py / PPM }, { x: p.x / PPM, y: p.y / PPM }, (f, point, normal, fraction) => {
+            if (!isGround(f)) return -1;
+            hit = { x: point.x * PPM + normal.x * 0.5, y: point.y * PPM + normal.y * 0.5 };
+            return fraction;
+          });
+          if (hit) { p.x = p.px = hit.x; p.y = p.py = hit.y; }
+        }
+      }
+    }
+  };
+}
+
+/**
+ * A cloth (a tablecloth): a ground line with "cloth" on, or a picture placed as a cloth, becomes a chain of short pieces
+ * joined at their ends, laid along the line pts. What stands on it is carried by friction, so pulling the cloth drags
+ * those things along, off the table.
+ */
+function buildCloth(pl, world, s, n, pts) {
+  // the line cut into pieces of about CLOTH_LINK pixels
+  const nodes = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.round(len / CLOTH_LINK));
+    for (let j = 1; j <= steps; j++) nodes.push([ax + ((bx - ax) * j) / steps, ay + ((by - ay) * j) / steps]);
+  }
+  // the cloth slides on the table and the floor (slide: 0 like ice, 1 not at all), but holds what stands on it
+  const slide = s.slide ?? 0.1;
+  world.on('pre-solve', (c) => {
+    const A = c.getFixtureA().getBody();
+    const B = c.getFixtureB().getBody();
+    const mine = A.getUserData()?.id === s.id ? A : B.getUserData()?.id === s.id ? B : null;
+    if (!mine) return;
+    const other = mine === A ? B : A;
+    if (other.isStatic()) c.setFriction(slide);   // the table, the floor, a ground line
+  });
+  const links = [];
+  const group = -(n + 1);               // the pieces of one cloth do not hit each other (it folds through itself)
+  for (let i = 1; i < nodes.length; i++) {
+    const [ax, ay] = nodes[i - 1];
+    const [bx, by] = nodes[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 2) continue;
+    const body = world.createDynamicBody({ position: { x: (ax + bx) / 2 / PPM, y: (ay + by) / 2 / PPM }, angle: Math.atan2(by - ay, bx - ax), linearDamping: 0.2, angularDamping: 0.6 });
+    body.createFixture(new pl.Box(len / 2 / PPM, CLOTH_THICK / 2 / PPM), { density: s.density ?? 1.5, friction: s.friction ?? 0.9, restitution: 0, filterGroupIndex: group });
+    body.setUserData({ kind: 'cloth', id: s.id, name: s.name || 'tablecloth', half: len / 2 });
+    const prev = links[links.length - 1];
+    if (prev) world.createJoint(new pl.RevoluteJoint({}, prev, body, { x: ax / PPM, y: ay / PPM }));
+    links.push(body);
+  }
+  return { solid: s, links };
+}
+/** The cloth's middle line in scene pixels (for drawing): the ends of its pieces, in order. */
+export function clothPoints(cloth) {
+  const out = [];
+  cloth.links.forEach((b, i) => {
+    const p = b.getPosition();
+    const a = b.getAngle();
+    const h = b.getUserData().half / PPM;
+    if (i === 0) out.push([(p.x - Math.cos(a) * h) * PPM, (p.y - Math.sin(a) * h) * PPM]);
+    out.push([(p.x + Math.cos(a) * h) * PPM, (p.y + Math.sin(a) * h) * PPM]);
+  });
+  return out;
+}
+/**
+ * The kitten jumping into a hanging cloth grabs it with its claws and hangs on; its weight pulls the cloth.
+ * It lets go when it stands on something that is not the cloth, when it jumps again, or after a while.
+ */
+function addClothGrab(pl, sim) {
+  const { world, kitten: k } = sim;
+  let touch = null;                     // { link, at }: the cloth piece the kitten touched in the air
+  let grip = null;                      // { joint, t }
+  let rest = 0;                         // after letting go, a moment before it can grab again
+  world.on('begin-contact', (c) => {
+    const a = c.getFixtureA().getBody();
+    const b = c.getFixtureB().getBody();
+    const other = a === k.body ? b : b === k.body ? a : null;
+    if (other?.getUserData()?.kind !== 'cloth') return;
+    const wm = c.getWorldManifold(null);
+    touch = { link: other, at: wm?.points?.[0] || other.getPosition() };
+  });
+  const letGo = () => { if (grip) { world.destroyJoint(grip.joint); grip = null; rest = 0.6; } };
+  return (dt) => {
+    if (grip) {
+      grip.t += dt;
+      const onGround = k.grounded && k.support?.kind !== 'cloth';
+      if ((onGround && grip.t > 0.15) || grip.t > 3) letGo();
+    } else if ((rest -= dt) <= 0 && touch && !k.grounded && k.jump) {
+      const p = touch.link.getPosition();
+      grip = { joint: world.createJoint(new pl.RevoluteJoint({}, k.body, touch.link, touch.at)), t: 0 };
+      k.events.push({ type: 'grab', x: p.x * PPM, y: p.y * PPM });
+    }
+    touch = null;
+  };
 }
 
 // ---------------------------------------------------------------- breaking
@@ -198,15 +457,15 @@ function addBreaking(pl, sim, scene) {
   const hit = new Set();
   // a thing with "breaks from the kitten's hit" off does not break while the kitten touches it,
   // not even pressed against the table under it: it breaks only when pushed off, falling on something
-  const kittenBody = sim.kitten?.body;
+  const isKitten = (b) => sim.kittens.some((k) => k.body === b);
   const nearKitten = new Set();
   let age = 0;
   world.on('post-solve', (contact, impulse) => {
     if (age < 0.3) return;              // the first moment: things find their place without breaking
     const a = contact.getFixtureA().getBody();
     const c = contact.getFixtureB().getBody();
-    if (kittenBody && (a === kittenBody || c === kittenBody)) {
-      const other = a === kittenBody ? c : a;
+    if (isKitten(a) || isKitten(c)) {
+      const other = isKitten(a) ? c : a;
       if (other.getUserData()?.kittenBreaks === false) { nearKitten.add(other); return; }
     }
     let push = 0;
@@ -291,18 +550,36 @@ function addNails(sim, scene) {
   };
 }
 
-/** Bonuses: when the kitten touches one, it is taken (gone from the world) and counted in `kitten.bonus`. */
-function addBonuses(sim) {
-  const { world, bodies, kitten } = sim;
-  const touched = new Set();
+/** "The kitten touches": a touch event each time the kitten comes into contact with a thing, a line, a shape or a
+ * tablecloth (not again while it stays on it). */
+function addTouches(sim) {
+  const { world } = sim;
   world.on('begin-contact', (c) => {
     const a = c.getFixtureA().getBody();
     const b = c.getFixtureB().getBody();
-    const other = a === kitten.body ? b : b === kitten.body ? a : null;
-    if (other?.getUserData()?.kind === 'bonus') touched.add(other);
+    const kitten = sim.kittens.find((k) => k.body === a || k.body === b);
+    if (!kitten) return;
+    const other = a === kitten.body ? b : a;
+    const d = other?.getUserData();
+    if (!d?.id || (d.kind !== 'thing' && d.kind !== 'solid' && d.kind !== 'cloth')) return;
+    const p = other.getPosition();
+    kitten.events.push({ type: 'touch', x: p.x * PPM, y: p.y * PPM, id: d.id });
+  });
+}
+/** Bonuses: when the kitten touches one, it is taken (gone from the world) and counted in `kitten.bonus`. */
+function addBonuses(sim) {
+  const { world, bodies } = sim;
+  const touched = new Map();            // a bonus touched -> the kitten that touched it
+  world.on('begin-contact', (c) => {
+    const a = c.getFixtureA().getBody();
+    const b = c.getFixtureB().getBody();
+    const kitten = sim.kittens.find((k) => k.body === a || k.body === b);
+    if (!kitten) return;
+    const other = a === kitten.body ? b : a;
+    if (other?.getUserData()?.kind === 'bonus') touched.set(other, kitten);
   });
   return () => {
-    for (const b of touched) {
+    for (const [b, kitten] of touched) {
       const i = bodies.findIndex((e) => e.body === b);
       if (i < 0) continue;
       const { placed } = bodies[i];
@@ -417,25 +694,36 @@ export function settled(bodies) {
  * The kitten: a round body that jumps at an angle, plus what it is doing (its mood) and which drawing fits.
  * Mostly the same as in looks/kitten-physics, but it works in any scene.
  */
-export function createKitten(pl, world, scene) {
-  const size = scene.kitten?.size || 1;
+export function createKitten(pl, world, scene, player = null) {
+  const size = player?.size ?? (scene.kitten?.size || 1);
   const R = KITTEN_R * size;
   const start = { x: scene.kitten?.x ?? 120, y: scene.kitten?.y ?? scene.h - 80 };
   const m = (x, y) => ({ x: x / PPM, y: y / PPM });
   const body = world.createDynamicBody({ position: m(start.x, start.y), fixedRotation: true, bullet: true });
   // weight scales how hard the kitten pushes things it lands on; the jump itself sets the speed
-  const weight = scene.kitten?.weight ?? 1;
-  const bounce = scene.kitten?.bounce ?? 0.02;
+  const weight = player?.weight ?? scene.kitten?.weight ?? 1;
+  const bounce = player?.bounce ?? scene.kitten?.bounce ?? 0.02;
   body.createFixture(new pl.Circle(R / PPM), { density: 1.2 * weight, friction: 0.9, restitution: bounce, filterCategoryBits: KITTEN_BIT });
   body.setUserData({ kind: 'kitten' });
 
   const NEXT = { crash: ['dizzy', 1.6], dizzy: ['sad', 2.2] };
+  // waiting: which idle drawing, for how many seconds (looks around, blinks)
+  const IDLE = [[0, 1.4], [1, 0.5], [2, 0.8], [3, 0.1], [4, 0.25], [5, 0.1], [6, 0.6], [7, 1.4]];
+  const IDLE_LOOP = IDLE.reduce((s, [, d]) => s + d, 0);
   const k = {
     R, size, start, body, events: [],
     face: 1, grounded: false, support: null, held: null, stillT: 0, airT: 0, running: false, runDist: 0, idleT: 0,
-    emote: null, emoteT: 0, emoteAge: 0, jump: null, settle: 0, bounced: false,
+    emote: null, emoteT: 0, emoteAge: 0, jump: null, settle: 0, bounced: false, landT: 0,
     squash: 0, squashV: 0, score: 0,
     top: start.y / PPM,                 // the highest point since the kitten left the ground (metres, smaller is higher)
+  };
+  /** Not the one being moved: it stands like a thing, on a flat base as wide as its feet (friction: how well it holds). */
+  let base = null;
+  k.passive = false;
+  k.setPassive = (on, friction = 0.9) => {
+    if (on && !base) base = body.createFixture(new pl.Box((R * 0.7) / PPM, (R * 0.25) / PPM, pl.Vec2(0, (R * 0.75) / PPM), 0), { density: 0.2 * weight, friction, restitution: bounce, filterCategoryBits: KITTEN_BIT });
+    else if (!on && base) { body.destroyFixture(base); base = null; }
+    k.passive = on;
   };
 
   // "jump through from below": a ground line (on by default) or a thing that asks for it lets the kitten through
@@ -524,12 +812,14 @@ export function createKitten(pl, world, scene) {
   // without a target in the scene there is nothing to miss: every landing is fine
   const hasTarget = scene.placed.some((p) => p.target) || (scene.solids || []).some((s) => s.target);
 
-  k.step = function step(dt, input = {}) {
+  /** One tick: input.run -1 or 1 runs that way. stepWorld false: another kitten's step moved the world already. */
+  k.step = function step(dt, input = {}, stepWorld = true) {
     const run = input.run || 0;
     const stunned = k.emote === 'crash' || k.emote === 'dizzy';
     const before = body.getLinearVelocity();
     const vyBefore = before.y;
-    k.running = false;
+    // let go of the keys: it keeps its run drawing while it still slides, so the stride does not snap to standing
+    k.running = !run && k.running && k.grounded && Math.abs(before.x) > 0.6;
     if (run && k.grounded && !stunned) {
       body.setAwake(true);
       body.setLinearVelocity({ x: run * 3.2 * Math.sqrt(size), y: before.y });
@@ -538,7 +828,7 @@ export function createKitten(pl, world, scene) {
       k.idleT = 0;
       if (k.emote && k.emote !== 'happy') k.emote = null;
     }
-    world.step(dt, 8, 3);
+    if (stepWorld) world.step(dt, 8, 3);
     const was = k.grounded;
     readSupport();
     const p = body.getPosition();
@@ -559,10 +849,14 @@ export function createKitten(pl, world, scene) {
       k.squashV += Math.min(impact, 12) * 1.1;
       k.settle = 0;
       if (k.jump && k.jump.left) k.jump.landed = true;
-      if (impact > 1.5) k.events.push({ type: 'land', impact, x: p.x * PPM, y: p.y * PPM + R });
+      if (impact > 1.5) {
+        k.events.push({ type: 'land', impact, x: p.x * PPM, y: p.y * PPM + R });
+        k.landT = 0.16;                 // a moment crouched on landing
+      }
       if (p.y - k.top > FALL_STUN) setEmote('crash', 0.45);
     }
     if (k.grounded) k.top = p.y;
+    k.landT = k.grounded ? Math.max(0, k.landT - dt) : 0;
     if (was && !k.grounded) k.bounced = (!k.jump || k.jump.landed) && v.y < -2;
     if (k.grounded && k.jump) {
       if (k.jump.left) {
@@ -619,7 +913,7 @@ export function createKitten(pl, world, scene) {
     body.setTransform(m(start.x, start.y), 0);
     body.setLinearVelocity({ x: 0, y: 0 });
     body.setAwake(true);
-    Object.assign(k, { emote: null, jump: null, idleT: 0, squash: 0, squashV: 0, bounced: false, top: start.y / PPM });
+    Object.assign(k, { emote: null, jump: null, idleT: 0, squash: 0, squashV: 0, bounced: false, landT: 0, top: start.y / PPM });
   };
 
   k.pos = () => { const p = body.getPosition(); return { x: p.x * PPM, y: p.y * PPM }; };
@@ -630,25 +924,27 @@ export function createKitten(pl, world, scene) {
     const v = body.getLinearVelocity();
     if (!k.grounded && k.airT > 0.05) {
       if (k.bounced && v.y < 0.5) return 'big_surprised';
-      if (v.y < -1.6) return k.airT < 0.16 ? 'jump0' : 'jump1';
-      if (v.y < 1.8) return 'jump2';
-      return 'fall';
+      // a long fall: it tumbles over and over
+      if (v.y > 1.8 && body.getPosition().y - k.top > FALL_STUN * 0.66) return 'tumble' + (Math.floor(k.airT * 10) % 4);
+      if (v.y < -1.6) return k.airT < 0.14 ? 'jump1' : v.y < -3.5 ? 'jump2' : 'jump3';
+      if (v.y < 0.6) return 'jump4';
+      if (v.y < 1.8) return 'jump5';
+      return 'jump6';
     }
-    if (k.emote === 'crash') return 'crash';
-    if (k.emote === 'dizzy') return 'dizzy';
+    if (k.emote === 'crash') return 'crash' + Math.min(3, Math.floor(k.emoteAge / 0.11));
+    if (k.emote === 'dizzy') return 'dizzy' + Math.min(7, Math.floor(k.emoteAge / 0.2));
+    if (k.landT > 0) return 'jump7';
     if (k.emote === 'sad') return 'sad';
     if (k.emote === 'happy') return ['happy0', 'happy1', 'happy2', 'happy1'][Math.floor(k.emoteAge * 3.2) % 4];
     if (k.emote === 'proud') return 'big_happy';
     if (k.emote === 'surprised') return 'big_surprised';
-    if (k.running) return 'run' + (Math.floor(k.runDist / 13) % 4);
+    if (k.running) return 'run' + (Math.floor(k.runDist / (R * 0.55)) % 8);   // a frame every ~15 px at size 1: about 12 a second
     if (k.idleT > 12) return 'big_sleep';
-    if (k.idleT > 5 && k.idleT < 6.1) return 'big_wink';
-    const c = k.idleT % 6;
-    if (c < 2.6) return 'idle1';
-    if (c < 2.85) return 'idle0';
-    if (c < 4) return 'idle1';
-    if (c < 4.9) return 'idle2';
-    if (c < 5.75) return 'idle3';
+    let c = k.idleT % IDLE_LOOP;
+    for (const [i, d] of IDLE) {
+      if (c < d) return 'idle' + i;
+      c -= d;
+    }
     return 'idle0';
   };
 
