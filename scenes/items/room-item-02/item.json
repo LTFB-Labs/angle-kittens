@@ -1,0 +1,33 @@
+{
+ "name": "Дървена врата",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 192,
+ "image": "room-item-02.png",
+ "w": 576,
+ "h": 986,
+ "detail": 12.7,
+ "outline": [
+  [
+   13,
+   0.3
+  ],
+  [
+   575,
+   12.3
+  ],
+  [
+   575,
+   983.7
+  ],
+  [
+   1,
+   983.7
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

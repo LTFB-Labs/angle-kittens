@@ -1,0 +1,108 @@
+{
+ "id": "new-scene",
+ "name": "New scene",
+ "description": "",
+ "w": 1520,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-green",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 125.9,
+  "y": 418.8,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1
+ },
+ "placed": [
+  {
+   "id": "pahwzx0",
+   "item": "sofa",
+   "x": 498.2,
+   "y": 343.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "po3udm8",
+   "item": "room-item-12",
+   "x": 754,
+   "y": 197.5,
+   "angle": 0.9,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false
+  },
+  {
+   "id": "pwyufby",
+   "item": "table",
+   "x": 903.4,
+   "y": 480.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "zones": [
+  {
+   "id": "zeyiiu0",
+   "x": 1,
+   "y": 433,
+   "w": 1163,
+   "h": 104,
+   "far": 0.9,
+   "near": 1.1,
+   "mid": 483.69945383615084
+  }
+ ],
+ "solids": [
+  {
+   "id": "s3x6z6y",
+   "kind": "line",
+   "name": "",
+   "points": [
+    [
+     8.9,
+     483.6
+    ],
+    [
+     1162.4,
+     483.8
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  }
+ ],
+ "characters": [],
+ "overlays": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  },
+  {
+   "id": "laser",
+   "kind": "laser",
+   "reach": true,
+   "showPoint": true,
+   "x": 66.5,
+   "y": 201
+  }
+ ]
+}

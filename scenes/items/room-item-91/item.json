@@ -1,0 +1,52 @@
+{
+ "name": "Покривка",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 113,
+ "image": "room-item-91.png",
+ "w": 272,
+ "h": 234,
+ "detail": 4,
+ "outline": [
+  [
+   234.8,
+   7.1
+  ],
+  [
+   266,
+   97.4
+  ],
+  [
+   266.9,
+   212.8
+  ],
+  [
+   261.9,
+   223.8
+  ],
+  [
+   136.5,
+   230
+  ],
+  [
+   11.1,
+   223.8
+  ],
+  [
+   5.1,
+   212.8
+  ],
+  [
+   6,
+   101.4
+  ],
+  [
+   41.2,
+   6.1
+  ]
+ ],
+ "kittenBreaks": false
+}

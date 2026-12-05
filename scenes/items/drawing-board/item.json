@@ -1,0 +1,49 @@
+{
+ "name": "Дъска с рисунки",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 116,
+ "image": "drawing-board.png",
+ "w": 333,
+ "h": 317,
+ "detail": 5.1,
+ "outline": [
+  [
+   325.7,
+   311.7
+  ],
+  [
+   12.3,
+   315.7
+  ],
+  [
+   0.2,
+   301.7
+  ],
+  [
+   2.3,
+   6.3
+  ],
+  [
+   10.3,
+   0.3
+  ],
+  [
+   323.7,
+   0.3
+  ],
+  [
+   333,
+   16.4
+  ],
+  [
+   333,
+   297.6
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

@@ -1,0 +1,53 @@
+{
+ "name": "Дървен гардероб",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 207,
+ "image": "room-item-42.png",
+ "w": 227,
+ "h": 309,
+ "detail": 4.3,
+ "outline": [
+  [
+   213.8,
+   304.9
+  ],
+  [
+   8.2,
+   301.9
+  ],
+  [
+   13.2,
+   292.9
+  ],
+  [
+   14.2,
+   25.1
+  ],
+  [
+   6.2,
+   20.1
+  ],
+  [
+   8.2,
+   5.1
+  ],
+  [
+   220.8,
+   7.1
+  ],
+  [
+   220.8,
+   20.1
+  ],
+  [
+   213.8,
+   25.1
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

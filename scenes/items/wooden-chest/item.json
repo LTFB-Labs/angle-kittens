@@ -1,0 +1,44 @@
+{
+ "name": "Дървено сандъче",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 90,
+ "image": "wooden-chest.png",
+ "w": 270,
+ "h": 177,
+ "detail": 3.6,
+ "outline": [
+  [
+   267.9,
+   172.8
+  ],
+  [
+   256.9,
+   176.8
+  ],
+  [
+   4.1,
+   174.8
+  ],
+  [
+   2.1,
+   26.3
+  ],
+  [
+   25.1,
+   0.2
+  ],
+  [
+   244.9,
+   0.2
+  ],
+  [
+   269,
+   30.3
+  ]
+ ],
+ "kittenBreaks": false
+}

@@ -1,0 +1,61 @@
+{
+ "name": "Бюро",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 254,
+ "image": "room-item-52.png",
+ "w": 332,
+ "h": 196,
+ "detail": 4.3,
+ "outline": [
+  [
+   325.9,
+   189.5
+  ],
+  [
+   12.1,
+   193.5
+  ],
+  [
+   6.1,
+   187.5
+  ],
+  [
+   10.1,
+   48.7
+  ],
+  [
+   4.1,
+   44.7
+  ],
+  [
+   4.1,
+   28.6
+  ],
+  [
+   26.2,
+   4.4
+  ],
+  [
+   305.8,
+   4.4
+  ],
+  [
+   327.9,
+   30.6
+  ],
+  [
+   327.9,
+   44.7
+  ],
+  [
+   321.9,
+   48.7
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

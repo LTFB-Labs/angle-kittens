@@ -1,0 +1,65 @@
+{
+ "name": "Закачалка с три куки",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 68,
+ "image": "room-item-96.png",
+ "w": 204,
+ "h": 73,
+ "detail": 2.4,
+ "outline": [
+  [
+   202,
+   45.5
+  ],
+  [
+   195,
+   61.6
+  ],
+  [
+   181,
+   68.7
+  ],
+  [
+   26,
+   68.7
+  ],
+  [
+   11,
+   63.6
+  ],
+  [
+   5,
+   54.6
+  ],
+  [
+   1,
+   22.4
+  ],
+  [
+   6,
+   10.4
+  ],
+  [
+   20,
+   3.3
+  ],
+  [
+   182,
+   3.3
+  ],
+  [
+   194,
+   7.4
+  ],
+  [
+   200,
+   14.4
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

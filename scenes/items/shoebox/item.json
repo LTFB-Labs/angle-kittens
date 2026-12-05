@@ -1,0 +1,52 @@
+{
+ "name": "Кутия за обувки",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 71,
+ "image": "shoebox.png",
+ "w": 213,
+ "h": 124,
+ "detail": 2.7,
+ "outline": [
+  [
+   207.9,
+   120.7
+  ],
+  [
+   170.9,
+   123.8
+  ],
+  [
+   7.1,
+   121.8
+  ],
+  [
+   0,
+   26.3
+  ],
+  [
+   22.1,
+   0.2
+  ],
+  [
+   189.9,
+   0.2
+  ],
+  [
+   213,
+   27.3
+  ],
+  [
+   213,
+   55.5
+  ],
+  [
+   207,
+   63.5
+  ]
+ ],
+ "kittenBreaks": false
+}

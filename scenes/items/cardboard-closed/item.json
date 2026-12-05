@@ -1,0 +1,48 @@
+{
+ "name": "Картонена кутия (затворена)",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 78,
+ "image": "cardboard-closed.png",
+ "w": 234,
+ "h": 202,
+ "detail": 3.4,
+ "outline": [
+  [
+   231.9,
+   196.8
+  ],
+  [
+   134.6,
+   202
+  ],
+  [
+   2.1,
+   196.8
+  ],
+  [
+   2.1,
+   46.3
+  ],
+  [
+   27.2,
+   5.1
+  ],
+  [
+   33.2,
+   1.1
+  ],
+  [
+   204.8,
+   2.1
+  ],
+  [
+   230.9,
+   45.3
+  ]
+ ],
+ "kittenBreaks": false
+}

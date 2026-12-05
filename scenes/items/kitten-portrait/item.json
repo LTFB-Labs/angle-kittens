@@ -1,0 +1,57 @@
+{
+ "name": "Семеен портрет на котета",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 79,
+ "image": "kitten-portrait.png",
+ "w": 237,
+ "h": 272,
+ "detail": 4,
+ "outline": [
+  [
+   234.9,
+   269.8
+  ],
+  [
+   4.1,
+   269.8
+  ],
+  [
+   1.1,
+   63.2
+  ],
+  [
+   45.2,
+   60.1
+  ],
+  [
+   102.4,
+   16
+  ],
+  [
+   113.5,
+   0
+  ],
+  [
+   123.5,
+   1
+  ],
+  [
+   132.5,
+   16
+  ],
+  [
+   189.8,
+   59.1
+  ],
+  [
+   232.9,
+   61.2
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

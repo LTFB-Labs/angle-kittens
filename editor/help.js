@@ -24,7 +24,7 @@ export const GUIDE = [
     title: 'The scene and the camera',
     html: `
       <p><b>The scene is the canvas.</b> Resize it by dragging the small squares on its frame. It can be bigger than the game screen.</p>
-      <p><b>The camera</b> is the purple frame: as big as the game screen, 1170 × 540, one to one. It says where the level starts; move it by dragging its "Camera" label. In play it stays there until the kitten moves, then follows it.</p>
+      <p><b>The camera</b> is the purple frame: as big as the game screen, 1170 × 540, one to one. It says where the level starts; move it by dragging its "Camera" label. In play it stays there until the kitten moves, then follows it: sideways and, in a scene taller than the camera, up and down. The scene can be taller (at least 540, set in the scene settings or by dragging its top or bottom edge); the camera is always 1170 × 540.</p>
       <p><b>Scene settings</b> (click the label with its name): name, description, size, background (fit, offset), colour behind the background, gravity, solid edges (left, right, bottom, top), jump strength and kitten size, and the level order.</p>
       <p><b>The view:</b> drag an empty spot or use the wheel to move it; ⌘ + wheel (or pinch) zooms; the button with the percentage shows the whole scene.</p>`,
   },
@@ -32,11 +32,11 @@ export const GUIDE = [
     id: 'items',
     title: 'Items',
     html: `
-      <p>The <b>Items</b> tab holds the pictures. Drag an item into the scene; a click shows its settings in the right panel (in place of the tab), a double click opens the item's window.</p>
+      <p>The <b>Items</b> tab holds the pictures. Drag an item into the scene: it is not picked, so the tab stays and you can drop many one after another; click it in the scene to pick it. A click in the list shows its settings in the right panel (in place of the tab); a double click, in the list or on the item in the scene, opens the item's window.</p>
       <h4>Settings of a placed item (only this one, in this scene)</h4>
       <ul>
         <li>position, angle, size, <b>mirrored</b>;</li>
-        <li><b>interactive</b>: turned off it is decoration only (a clock on the wall), with no body: everything passes through it;</li>
+        <li><b>interactive</b>: turned off it is decoration only (a clock on the wall), with no body: everything passes through it. An item marked <b>Just background</b> (a rug) is decoration in every copy unless this is turned on;</li>
         <li><b>nailed here</b>: this item does not move, whatever its kind says;</li>
         <li><b>bonus</b>: hangs in the air, the kitten passes through and collects it;</li>
         <li><b>hidden at the start</b>: not there until the events show it;</li>
@@ -48,7 +48,7 @@ export const GUIDE = [
         <li><b>Kind:</b> "Static (like furniture)", "Falls and can be pushed", or <b>"Hanging and can be pushed"</b>: hangs on the brown nail you drag over the picture; it swings, and a hard hit knocks it down ("Force that knocks it off", 0 = never; "How much it swings").</li>
         <li><b>Friction, Bounce, Weight (density).</b></li>
         <li><b>The kitten jumps through it from below:</b> for shelves and tables.</li>
-        <li><b>Breaking:</b> "Breaks", "Strength" and "Breaks when the kitten hits it". A broken item falls apart into pieces of its own picture.</li>
+        <li><b>Breaking:</b> "Breaks", "Strength" and "Breaks when the kitten hits it" (off by default: the kitten has to push it off so it falls and breaks). A broken item falls apart into pieces of its own picture.</li>
         <li><b>Outline for physics:</b> the green line is the item's body. Drag the points; double click on the line adds a point, right click removes one. "Detail" traces it again.</li>
       </ul>`,
   },
@@ -56,6 +56,7 @@ export const GUIDE = [
     id: 'ground',
     title: 'Ground and walls',
     html: `
+      <p><b>Depth zone</b> (Z): drag a rectangle. On its dashed <b>1×</b> line (at first the ground) the kitten is its own size, at the top edge (far) smaller, at the bottom edge (near) bigger, so things placed higher look farther away and lower nearer. On a thing, where its picture starts at the bottom counts. When it jumps, its size changes smoothly towards where it will land. Only the picture changes size. Drag its label to move it, its edges and corners to resize.</p>
       <p>The background is only a picture: the kitten stands on <b>invisible ground</b>. The <b>line</b> tool (L): click places a point, dragging draws freely, double click or Enter finishes, Esc cancels.</p>
       <ul>
         <li><b>smooth (curves)</b> makes the line curvy;</li>
@@ -87,7 +88,7 @@ export const GUIDE = [
       <ul>
         <li><b>default</b> state: the one the character stands in;</li>
         <li><b>when talking</b>: plays while the character says something;</li>
-        <li><b>controllable</b>: the player moves it; otherwise it does what the events say.</li>
+        <li><b>controllable</b>: the player moves it; otherwise it does what the events say. Both are kittens with a body: they fall and get pushed; the player only cannot pick or move one that is not controllable.</li>
       </ul>
       <p>Drag the character into the scene; there it has a position, size, mirrored and a state at the start.</p>`,
   },
@@ -177,6 +178,7 @@ export const TOUR = [
   { target: '[data-act=play]', title: 'Play', text: 'Starts the level in a phone frame at real size (P). The kitten jumps with the paw at the left edge.' },
   { target: '[data-tool=select]', title: 'Select', text: 'Click selects, drag moves (V). The selection shows its settings in the right panel.' },
   { target: '[data-tool=line]', title: 'Ground', text: 'The invisible ground the kitten stands on (L): click places a point, drag draws, double click finishes.' },
+  { target: '[data-tool=zone]', title: 'Depth zone', text: 'A rectangle (Z): the kitten is smaller at its top edge (far) and bigger at its bottom edge (near).' },
   { target: '[data-act=fit]', title: 'Zoom', text: 'How far it is zoomed; a click shows the whole scene. ⌘ + wheel zooms.' },
   { target: '[data-act=undo]', title: 'Undo and redo', text: '⌘Z and ⇧⌘Z.' },
   { target: '.toolbar label:has([data-opt=gravity])', title: 'Gravity', text: 'On: dropped items fall and settle by themselves, and the place where they stop is saved.' },

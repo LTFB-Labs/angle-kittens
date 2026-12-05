@@ -1,0 +1,37 @@
+{
+ "name": "Коркова дъска",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 174,
+ "image": "room-item-57.png",
+ "w": 274,
+ "h": 204,
+ "detail": 3.8,
+ "outline": [
+  [
+   269.9,
+   193.8
+  ],
+  [
+   218.8,
+   199.9
+  ],
+  [
+   5.1,
+   195.8
+  ],
+  [
+   8.1,
+   7.2
+  ],
+  [
+   264.9,
+   6.2
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

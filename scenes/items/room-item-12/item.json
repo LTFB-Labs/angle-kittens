@@ -1,0 +1,53 @@
+{
+ "name": "Ботаническа картина",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 63,
+ "image": "room-item-12.png",
+ "w": 174,
+ "h": 226,
+ "detail": 3.2,
+ "outline": [
+  [
+   163.8,
+   213.9
+  ],
+  [
+   132.7,
+   222
+  ],
+  [
+   86.5,
+   223
+  ],
+  [
+   22.2,
+   219.9
+  ],
+  [
+   12.2,
+   214.9
+  ],
+  [
+   6.2,
+   203.9
+  ],
+  [
+   9.2,
+   5.1
+  ],
+  [
+   166.8,
+   7.1
+  ],
+  [
+   167.8,
+   204.9
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

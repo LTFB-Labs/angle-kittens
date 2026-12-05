@@ -1,0 +1,62 @@
+{
+ "name": "Изтривалка",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 131,
+ "image": "room-item-31.png",
+ "w": 309,
+ "h": 125,
+ "detail": 3.7,
+ "outline": [
+  [
+   302,
+   109.6
+  ],
+  [
+   277,
+   120.7
+  ],
+  [
+   29,
+   120.7
+  ],
+  [
+   7,
+   112.7
+  ],
+  [
+   5,
+   84.6
+  ],
+  [
+   19,
+   20.3
+  ],
+  [
+   37.1,
+   4.3
+  ],
+  [
+   265.9,
+   3.3
+  ],
+  [
+   281,
+   8.3
+  ],
+  [
+   290,
+   21.3
+  ],
+  [
+   303,
+   85.6
+  ]
+ ],
+ "breakable": false,
+ "decor": true,
+ "kittenBreaks": false
+}

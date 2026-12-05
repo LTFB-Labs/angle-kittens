@@ -1,0 +1,52 @@
+{
+ "name": "Парче от картина 4",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 11,
+ "image": "picture-broken-part-4.png",
+ "w": 33,
+ "h": 24,
+ "detail": 1.5,
+ "outline": [
+  [
+   30.9,
+   3.2
+  ],
+  [
+   30,
+   9.4
+  ],
+  [
+   25,
+   14.6
+  ],
+  [
+   13.3,
+   21
+  ],
+  [
+   4.1,
+   22.8
+  ],
+  [
+   1.1,
+   20.7
+  ],
+  [
+   3,
+   16.7
+  ],
+  [
+   20.7,
+   2
+  ],
+  [
+   27.9,
+   1.1
+  ]
+ ],
+ "kittenBreaks": false
+}

@@ -63,6 +63,13 @@ function spaced(pts, min, closed) {
 }
 
 /**
+ * Only a picture for looks (a rug, a clock on the wall): no shape, so nothing touches it, it does not fall and is not a goal.
+ * The item says it for all its copies ("just background"); a copy can say otherwise (interactive true or false).
+ */
+export function isDecor(placed, item) {
+  return placed.interactive === false || (placed.interactive !== true && !!item?.decor);
+}
+/**
  * How a placed thing stands: what its item says, 'static' (does not move, like furniture), 'dynamic' (falls and is pushed)
  * or 'hang' (held at the item's nail point, swings when pushed, falls when knocked off); "pinned here" makes it static.
  */
@@ -92,8 +99,9 @@ export function itemScale(item, placed) {
  */
 /**
  * player: the playing character's { size (against the kitten's), weight, bounce }; without it the scene's kitten settings.
- * others: more kittens, each { x, y (its middle), size, weight, bounce, friction }: they share the stars and the bonuses
- * (sim.kittens); until moved they stand like things (setPassive).
+ * others: more kittens, each { x, y (its middle), size, weight, bounce, friction, npc }: they share the stars and the bonuses
+ * (sim.kittens); until moved they stand like things (setPassive). An npc kitten (a character the player does not control)
+ * has the same body but is never moved by the player: it wins no stars and takes no bonuses.
  */
 export function buildWorld(pl, scene, library, { kitten = true, breaking = kitten, player = null, others = [] } = {}) {
   const m = (x, y) => ({ x: x / PPM, y: y / PPM });
@@ -137,7 +145,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     if (!item || isClothPicture(placed)) continue;   // a picture placed as a cloth is built below: it moves
     // a decoration (interaction off, like a clock on the wall): drawn where it is placed, but it has no shape,
     // so the kitten and the other things pass it by, and it does not fall
-    if (placed.interactive === false) {
+    if (isDecor(placed, item)) {
       const body = world.createBody({ position: m(placed.x, placed.y), angle: rad(placed.angle || 0) });
       body.setUserData({ kind: 'decor', id: placed.id, name: item.name });
       bodies.push({ body, placed, item });
@@ -163,7 +171,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     const breakable = dynamic && !!item.breakable;
     body.setUserData(bonus
       ? { kind: 'bonus', id: placed.id, name: item.name }
-      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: item.kittenBreaks !== false, passBelow: !!item.passBelow });
+      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: !!item.kittenBreaks, passBelow: !!item.passBelow });
     let nail = null;
     if (hang) {
       // the nail: the point of the picture (its pixels) where it is held, in the scene
@@ -183,7 +191,8 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
   const cat = kitten ? createKitten(pl, world, scene, player) : null;
   const kittens = cat ? [cat, ...others.map((o) => {
     const k = createKitten(pl, world, { ...scene, kitten: { x: o.x, y: o.y } }, o);
-    Object.assign(k, { won: cat.won, lost: cat.lost, bonus: cat.bonus, goals: cat.goals });   // one set of stars for all
+    if (o.npc) Object.assign(k, { npc: true, goals: [] });   // no stars of its own, and none taken from the player
+    else Object.assign(k, { won: cat.won, lost: cat.lost, bonus: cat.bonus, goals: cat.goals });   // one set of stars for all
     k.setPassive(true, o.friction);
     return k;
   })] : [];
@@ -574,7 +583,7 @@ function addBonuses(sim) {
     const a = c.getFixtureA().getBody();
     const b = c.getFixtureB().getBody();
     const kitten = sim.kittens.find((k) => k.body === a || k.body === b);
-    if (!kitten) return;
+    if (!kitten || kitten.npc) return;
     const other = a === kitten.body ? b : a;
     if (other?.getUserData()?.kind === 'bonus') touched.set(other, kitten);
   });
@@ -796,6 +805,7 @@ export function createKitten(pl, world, scene, player = null) {
   k.current = () => k.goals.find((id) => !k.won.has(id) && !k.lost.has(id)) ?? null;
   k.isCurrent = (id) => !k.won.has(id) && !k.lost.has(id) && (!k.inOrder || k.current() === id);
   k.win = (x, y, id) => {
+    if (k.npc) return;                  // a kitten the player does not control wins nothing and loses nothing
     if (!k.won.has(id) && !k.isCurrent(id)) {
       // a goal broken before its turn: its star is lost
       k.lost.set(id, { x, y });
@@ -949,4 +959,64 @@ export function createKitten(pl, world, scene, player = null) {
   };
 
   return k;
+}
+
+/**
+ * Where a kitten that has just jumped will land, from its speed now and the gravity, before it gets there. Its body is
+ * followed in short steps: three points at the bottom of its circle look for something to stand on from above (bonuses
+ * and things it jumps through from below are passed by), and the front of the circle for walls, which stop it going
+ * sideways (it slides down them). { x, y } of the feet (scene pixels), t (seconds from now) and what it lands on (that
+ * thing's user data); null if it lands on nothing within 4 seconds.
+ */
+export function predictLanding(sim, k) {
+  const { world } = sim;
+  const g = world.getGravity();
+  const c = k.body.getPosition();
+  const v0 = k.body.getLinearVelocity();
+  const R = k.R / PPM;
+  const pos = { x: c.x, y: c.y };
+  const v = { x: v0.x, y: v0.y };
+  const dt = 1 / 120;
+  const cast = (a, b, keep) => {
+    let hit = null;
+    world.rayCast(a, b, (fixture, point, normal, fraction) => {
+      const body = fixture.getBody();
+      if (body === k.body || fixture.isSensor()) return -1;
+      const ud = body.getUserData() || {};
+      if (ud.kind === 'bonus' || !keep(normal, ud)) return -1;
+      hit = { point, normal, fraction, ud };
+      return fraction;
+    });
+    return hit;
+  };
+  const feet = [[0, R], [-0.7 * R, 0.7 * R], [0.7 * R, 0.7 * R]];
+  for (let t = 0; t < 4; t += dt) {
+    const nx = pos.x + v.x * dt + 0.5 * g.x * dt * dt;
+    const ny = pos.y + v.y * dt + 0.5 * g.y * dt * dt;
+    // a wall in front: no more going sideways
+    if (v.x) {
+      const side = Math.sign(v.x) * R;
+      const w = cast({ x: pos.x + side, y: pos.y }, { x: nx + side, y: pos.y }, (n, ud) => Math.abs(n.x) > 0.5 && !ud.passBelow);
+      if (w) v.x = 0;
+    }
+    if (v.y > 0) {
+      let best = null;
+      for (const [ox, oy] of feet) {
+        const hit = cast({ x: pos.x + ox, y: pos.y + oy }, { x: (v.x ? nx : pos.x) + ox, y: ny + oy }, (n) => n.y < -0.3);
+        if (hit && (!best || hit.fraction < best.fraction)) best = { ...hit, ox };
+      }
+      if (best) {
+        return { x: (best.point.x - best.ox) * PPM, y: best.point.y * PPM, t: t + best.fraction * dt, on: best.ud };
+      }
+    } else if (v.y < 0) {
+      // a ceiling stops it going up (things it jumps through from below do not)
+      const top = cast({ x: pos.x, y: pos.y - R }, { x: pos.x, y: ny - R }, (n, ud) => n.y > 0.5 && !ud.passBelow);
+      if (top) v.y = 0;
+    }
+    if (v.x) pos.x = nx;
+    pos.y = pos.y + v.y * dt + 0.5 * g.y * dt * dt;
+    v.x += g.x * dt;
+    v.y += g.y * dt;
+  }
+  return null;
 }

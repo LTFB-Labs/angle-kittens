@@ -1,0 +1,56 @@
+{
+ "name": "Молив",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 29,
+ "image": "room-item-60.png",
+ "w": 87,
+ "h": 22,
+ "detail": 1.5,
+ "outline": [
+  [
+   86,
+   11.5
+  ],
+  [
+   80,
+   14.5
+  ],
+  [
+   82,
+   16.6
+  ],
+  [
+   71,
+   19.6
+  ],
+  [
+   8,
+   19.6
+  ],
+  [
+   2,
+   17.6
+  ],
+  [
+   3,
+   4.4
+  ],
+  [
+   11,
+   2.4
+  ],
+  [
+   72,
+   3.4
+  ],
+  [
+   86,
+   9.5
+  ]
+ ],
+ "kittenBreaks": false
+}

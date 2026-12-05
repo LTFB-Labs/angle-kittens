@@ -1,0 +1,44 @@
+{
+ "name": "Парче от саксия 3",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 8,
+ "image": "flowerpot-broken-part-3.png",
+ "w": 24,
+ "h": 17,
+ "detail": 1.5,
+ "outline": [
+  [
+   21.9,
+   14.7
+  ],
+  [
+   5.1,
+   15.8
+  ],
+  [
+   1,
+   12.6
+  ],
+  [
+   1,
+   8.4
+  ],
+  [
+   9.3,
+   1
+  ],
+  [
+   14.6,
+   1
+  ],
+  [
+   22,
+   7.4
+  ]
+ ],
+ "kittenBreaks": false
+}

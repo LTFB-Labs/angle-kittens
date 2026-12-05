@@ -1,0 +1,52 @@
+{
+ "name": "Линия",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 52,
+ "image": "room-item-61.png",
+ "w": 156,
+ "h": 44,
+ "detail": 1.8,
+ "outline": [
+  [
+   154,
+   38.6
+  ],
+  [
+   143,
+   41.6
+  ],
+  [
+   88.7,
+   42.9
+  ],
+  [
+   6,
+   40.6
+  ],
+  [
+   3,
+   38.6
+  ],
+  [
+   3,
+   5.4
+  ],
+  [
+   6,
+   2.4
+  ],
+  [
+   150,
+   2.4
+  ],
+  [
+   154,
+   6.4
+  ]
+ ],
+ "kittenBreaks": false
+}

@@ -1,0 +1,48 @@
+{
+ "name": "Парче от чаша 3",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "dynamic",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 8,
+ "image": "mug-broken-part-3.png",
+ "w": 24,
+ "h": 18,
+ "detail": 1.5,
+ "outline": [
+  [
+   19.9,
+   15.8
+  ],
+  [
+   5.1,
+   15.8
+  ],
+  [
+   1,
+   10.6
+  ],
+  [
+   1,
+   6.4
+  ],
+  [
+   8.3,
+   1.1
+  ],
+  [
+   19.9,
+   2.2
+  ],
+  [
+   23,
+   4.3
+  ],
+  [
+   23,
+   8.5
+  ]
+ ],
+ "kittenBreaks": false
+}

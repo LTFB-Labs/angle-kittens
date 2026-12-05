@@ -1,0 +1,57 @@
+{
+ "name": "Зелен бюфет",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 220,
+ "image": "room-item-08.png",
+ "w": 310,
+ "h": 207,
+ "detail": 4.1,
+ "outline": [
+  [
+   299.9,
+   199.8
+  ],
+  [
+   16.1,
+   202.8
+  ],
+  [
+   13.1,
+   31.3
+  ],
+  [
+   5.1,
+   26.3
+  ],
+  [
+   5.1,
+   14.2
+  ],
+  [
+   20.1,
+   6.2
+  ],
+  [
+   289.9,
+   6.2
+  ],
+  [
+   301.9,
+   11.2
+  ],
+  [
+   304.9,
+   25.3
+  ],
+  [
+   296.9,
+   31.3
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}

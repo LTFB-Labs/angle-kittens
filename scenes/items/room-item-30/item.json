@@ -1,0 +1,66 @@
+{
+ "name": "Дълъг килим",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 436,
+ "image": "room-item-30.png",
+ "w": 355,
+ "h": 121,
+ "detail": 4.2,
+ "outline": [
+  [
+   348,
+   107.3
+  ],
+  [
+   340,
+   113.3
+  ],
+  [
+   295.9,
+   115.4
+  ],
+  [
+   14,
+   113.3
+  ],
+  [
+   6,
+   107.3
+  ],
+  [
+   4,
+   81.1
+  ],
+  [
+   22,
+   22.7
+  ],
+  [
+   38.1,
+   6.6
+  ],
+  [
+   315.9,
+   6.6
+  ],
+  [
+   328,
+   14.7
+  ],
+  [
+   342,
+   50.9
+  ],
+  [
+   350,
+   81.1
+  ]
+ ],
+ "breakable": false,
+ "decor": true,
+ "kittenBreaks": false
+}

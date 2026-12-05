@@ -4,7 +4,7 @@
 
 import * as pl from './vendor/planck.mjs';
 import { outlineFromAlpha, pointInPolygon, simplifyLine, convexPieces, selfIntersects } from './shapes.js';
-import { PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, clothPoints, CLOTH_THICK, isClothPicture, liftPairs, liftHook, holdOf, nailOf, NAIL_GRIP, SWING } from './play.js';
+import { predictLanding, PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, clothPoints, CLOTH_THICK, isClothPicture, liftPairs, liftHook, holdOf, isDecor, nailOf, NAIL_GRIP, SWING } from './play.js';
 import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, NEAR_R, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
@@ -87,6 +87,7 @@ function blankScene() {
     edges: { left: true, right: true, bottom: true, top: false },
     kitten: { x: 140, y: CAMERA.h - 70, size: 1, bounce: 0.02, weight: 1 },
     placed: [],
+    zones: [],                          // depth zones: { id, x, y, w, h, far, near }
     solids: [],
     characters: [],                     // { id, character, x, y (the feet), scale, flip, state }
     overlays: [],                       // pictures fixed to the screen (see drawOverlays)
@@ -684,6 +685,7 @@ function selected() {
   if (sel.kind === 'overlayItem') return library.overlayItems.find((i) => i.id === sel.id) || null;
   if (sel.kind === 'control') return controlsOf().find((c) => c.id === sel.id) || null;
   if (sel.kind === 'place') return placeOf(sel.id);
+  if (sel.kind === 'zone') return (scene.zones || []).find((z) => z.id === sel.id) || null;
   if (sel.kind === 'scene') return scene;
   return null;
 }
@@ -726,6 +728,9 @@ menuBtn.addEventListener('click', (e) => { e.stopPropagation(); openMenu(menu.hi
 document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(/** @type {Node} */ (e.target)) && e.target !== menuBtn && !menuBtn.contains(/** @type {Node} */ (e.target))) openMenu(false); });
 
 
+/** The editor's version, major.minor.fix: a fix is the next fix (2.1.1), a new feature the next minor (2.2.0), a big change
+ * the next major (3.0.0); each one kept is in the README ("Версии") and is the git tag angle-kittens-editor-v<version>. */
+const EDITOR_VERSION = '2.1.1';
 function renderMenu() {
   const entry = (iconName, text, fn, { key = '', cls = '' } = {}) => h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => { openMenu(false); fn(); } }, icon(iconName), text, key ? h('span', { class: 'key' }, key) : null);
   menu.innerHTML = '';
@@ -747,6 +752,8 @@ function renderMenu() {
       : [h('div', { class: 'menu-title' }, '(no saved scenes)')]),
     h('div', { class: 'menu-sep' }),
     entry('trash-2', 'Delete scene…', deleteScene, { cls: 'danger' }),
+    h('div', { class: 'menu-sep' }),
+    h('div', { class: 'menu-title' }, `Editor v${EDITOR_VERSION}`),
   );
 }
 /** Kept for the places that used to refresh the list of scenes: the menu and the label show the scene's name. */
@@ -1123,6 +1130,7 @@ function renderPanel() {
   else if (sel.kind === 'overlayItem') overlayItemPanel(thing);
   else if (sel.kind === 'control') controlPanel(thing);
   else if (sel.kind === 'place') placePanel(thing);
+  else if (sel.kind === 'zone') zonePanel(thing);
   icons(panel);
 }
 
@@ -1134,8 +1142,8 @@ function scenePanel(box) {
     inline(field('Name', s.name, (v) => change('name', () => { s.name = v; renderSceneList(); }), { kind: 'text' })),
     h('div', { class: 'pair' },
       inline(field('Width', s.w, (v) => change('w', () => { s.w = clamp(Math.round(v), 200, 20000); }), { min: 200, max: 20000, step: 10 })),
-      inline(lockedField('Height', CAMERA.h, `Always ${CAMERA.h}, the camera's height: every device shows the scene's whole height, a phone or a tablet, and only the width it shows differs. So the camera only moves sideways and a level looks the same everywhere.`))),
-    h('p', { class: 'hint' }, `The scene is the canvas: drag its left and right edges to make it wider or narrower. The camera is always the game screen, ${CAMERA.w}×${CAMERA.h}, one to one: the "Camera" frame says where the level starts, then it follows the kitten.`),
+      inline(field('Height', s.h, (v) => change('h', () => setSceneHeight(v)), { min: CAMERA.h, max: 20000, step: 10, tip: `At least ${CAMERA.h}, the camera's height. Taller: the room grows upwards (everything stays on the floor) and the camera follows the kitten up and down.` }))),
+    h('p', { class: 'hint' }, `The scene is the canvas: drag its edges to make it wider or taller (at least ${CAMERA.h} high). The camera is always the game screen, ${CAMERA.w}×${CAMERA.h}, one to one: the "Camera" frame says where the level starts, then it follows the kitten, sideways and, in a taller scene, up and down.`),
     h('hr'),
     ...levelsSection(),
     ...backgroundSection(),
@@ -1178,6 +1186,7 @@ function levelSection() {
 
 function placedPanel(p) {
   const item = itemOf(p);
+  const decor = isDecor(p, item);
   panel.append(
     h('h3', {}, item ? item.name : '(missing item)'),
     h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => item && openItemEditor(item) }, 'The item…')),
@@ -1188,13 +1197,16 @@ function placedPanel(p) {
     field('Angle', round(p.angle), (v) => change('a' + p.id, () => { p.angle = v; }), { tip: 'Rotation of the item in degrees: 0 is as drawn.', kind: 'range', min: -180, max: 180, step: 1, suffix: '°' }),
     field('Size', p.scale, (v) => change('s' + p.id, () => { p.scale = v; }), { tip: 'How big this one is compared to the item\'s width ("Width in the scene"): 1 is the same.', kind: 'range', min: 0.1, max: 4, step: 0.05, suffix: '×' }),
     h('div', { class: 'checks' },
-      field('interactive', p.interactive !== false, (v) => {
-        // off: only a decoration, so it cannot be a goal or a bonus either
-        change('int' + p.id, () => { if (v) { delete p.interactive; delete p.dist; } else Object.assign(p, { interactive: false, target: false, bonus: false }); });
+      field('interactive', !decor, (v) => {
+        // off: only a decoration, so it cannot be a goal or a bonus either; the same as the item says: it follows the item again
+        change('int' + p.id, () => {
+          if (v === !item?.decor) delete p.interactive; else p.interactive = v;
+          if (v) delete p.dist; else Object.assign(p, { target: false, bonus: false });
+        });
         renderPanel();
-      }, { kind: 'check' }),
+      }, { kind: 'check', tip: item?.decor ? 'The item is "just background": its copies are decorations unless this is on.' : 'Off: only a decoration (like the item\'s "just background").' }),
       field('mirrored', p.flip, (v) => change('f' + p.id, () => { p.flip = v; }), { kind: 'check' }),
-      ...(p.interactive === false ? [] : [
+      ...(decor ? [] : [
         field('nailed here', p.pinned, (v) => change('pin' + p.id, () => { p.pinned = v; }), { kind: 'check' }),
         field('bonus', !!p.bonus, (v) => { change('bonus' + p.id, () => { p.bonus = v; if (v) { p.target = false; delete p.cloth; } }); renderPanel(); }, { kind: 'check' }),
         field('tablecloth (cloth)', !!p.cloth, (v) => {
@@ -1202,7 +1214,7 @@ function placedPanel(p) {
           renderPanel();
         }, { kind: 'check' })]),
       field('hidden at the start', !!p.hidden, (v) => change('hid' + p.id, () => { p.hidden = v; }), { kind: 'check' })),
-    ...(p.interactive === false ? [
+    ...(decor ? [
       h('p', { class: 'hint' }, 'Decoration only: the kitten and other items pass through it, it does not fall and is not a goal.'),
       field('Distance (m)', p.dist ?? 0, (v) => change('dist' + p.id, () => { if (v === 0) delete p.dist; else p.dist = clamp(v, -200, NEAREST_M); }),
         { tip: `0: in the scene. Minus: that many metres behind the background (seen through the windows), moves slower in the game. Plus: in front of the kitten, moves faster (at most +${NEAREST_M}). It is in its place when the camera is right over it.`, step: 0.05 }),
@@ -1216,7 +1228,7 @@ function placedPanel(p) {
     ...(targetKind(p.target) === 'break' && !(item?.breakable && holdOf(p, item) !== 'static')
       ? [h('p', { class: 'hint warn' }, 'This item cannot break: turn on "Breaks" in the item, and make it not "Static" here.')]
       : [])]),
-    ...(p.interactive === false || isClothPicture(p) ? [] : [h('p', { class: 'hint' }, {
+    ...(decor || isClothPicture(p) ? [] : [h('p', { class: 'hint' }, {
       static: p.pinned ? 'Nailed here: does not move in this scene.' : 'Static item.',
       dynamic: 'Falls and can be pushed; "nailed here" keeps it in place in this scene only.',
       hang: 'Hangs on its nail (the point is set in the item, double click): swings when pushed, a hard hit knocks it down. "Nailed here" keeps it still.',
@@ -1642,6 +1654,239 @@ function placePanel(spot) {
   );
 }
 
+// ---------------------------------------------------------------- depth zones: the kitten smaller far away, bigger near
+// A zone is a rectangle in the scene: its top edge is the farthest the kitten can go (size `far`), its bottom edge the
+// nearest (size `near`), and its 1× line (`mid`, at first the ground the kitten walks on) is where it is its own size;
+// between them the size changes evenly. Only the picture changes size, the kitten's body stays the same.
+const ZONE_MIN = 20;
+/** The y of the ground line (a ground line drawn in the scene) at x, nearest to y; null without one. */
+function groundYAt(x, y) {
+  let best = null;
+  for (const s of scene.solids || []) {
+    if (s.kind === 'shape' || s.points.length < 2) continue;
+    for (let i = 0; i + 1 < s.points.length; i++) {
+      const [ax, ay] = s.points[i];
+      const [bx, by] = s.points[i + 1];
+      if (x < Math.min(ax, bx) || x > Math.max(ax, bx) || ax === bx) continue;
+      const gy = ay + ((x - ax) / (bx - ax)) * (by - ay);
+      if (best === null || Math.abs(gy - y) < Math.abs(best - y)) best = gy;
+    }
+  }
+  return best;
+}
+/** A zone's 1× line: its own, else the ground under its middle, else its middle; always inside it. */
+function zoneMid(z) {
+  const g = Number.isFinite(z.mid) ? z.mid : groundYAt(z.x + z.w / 2, z.y + z.h / 2) ?? z.y + z.h / 2;
+  return clamp(g, z.y, z.y + z.h);
+}
+/** How big the kitten looks with its feet (or the bottom of what it stands on) at y, at x: far at the zone's top, 1 on
+ * its 1× line, near at its bottom (above or below the zone: far or near); 1 outside every zone (the topmost wins). */
+function zoneScale(x, y) {
+  const zones = scene.zones || [];
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i];
+    if (x < z.x || x > z.x + z.w) continue;
+    const mid = zoneMid(z);
+    if (y <= mid) return mid > z.y ? z.far + (1 - z.far) * clamp((y - z.y) / (mid - z.y), 0, 1) : 1;
+    const bottom = z.y + z.h;
+    return bottom > mid ? 1 + (z.near - 1) * clamp((y - mid) / (bottom - mid), 0, 1) : 1;
+  }
+  return 1;
+}
+/** The lowest row of a picture that is not see-through (its pixels read once); null until they are. */
+const pictureBottoms = new Map();
+function pictureBottomRow(it) {
+  if (pictureBottoms.has(it.image)) return pictureBottoms.get(it.image);
+  const a = alphaCache.get(it.image);
+  if (!a) { alphaOf(it.image).catch(() => {}); return null; }
+  let row = a.h - 1;
+  outer: for (; row > 0; row--) for (let x = 0; x < a.w; x++) if (a.alpha[row * a.w + x] > 20) break outer;
+  const bottom = ((row + 1) / a.h) * it.h;             // in the item's own pixels
+  pictureBottoms.set(it.image, bottom);
+  return bottom;
+}
+/** The y that says how far away the kitten is: on a thing, where the thing's picture starts at the bottom (where it stands
+ * in the room, as it is drawn now), else the kitten's feet. */
+function depthY(on, feetY) {
+  if (on?.kind !== 'thing') return feetY;
+  const e = sim?.bodies.find((b) => b.placed.id === on.id);
+  if (!e) return feetY;
+  const { item, placed, body } = e;
+  const k = itemScale(item, placed).ky;
+  const p = body.getPosition();
+  const a = body.getAngle();
+  const rows = pictureBottomRow(item) ?? item.h;
+  // the picture's corners (its bottom where it is not see-through), turned with it: the lowest one
+  let low = -Infinity;
+  for (const [ix, iy] of [[0, 0], [item.w, 0], [0, rows], [item.w, rows]]) {
+    const dx = (ix - item.w / 2) * k;
+    const dy = (iy - item.h / 2) * k;
+    low = Math.max(low, dx * Math.sin(a) + dy * Math.cos(a));
+  }
+  return p.y * PPM + low;
+}
+/** Each kitten's size for the zones, every frame. In the air it never follows where it is: from the moment it leaves the
+ * ground (a jump, a fall, a bump) it goes smoothly from its size then to its size where it will land, over the flight.
+ * On the ground it is the size of what it stands on (a quick ease if it landed somewhere else than was foreseen). */
+function stepDepth(dt) {
+  for (const k of sim?.kittens || []) {
+    const p = k.pos();
+    if (k.ds === undefined) k.ds = zoneScale(p.x, depthY(k.support, p.y + k.R));
+    // in the air without a plan (it fell or was knocked off, not jumped): plan the landing now
+    if (!k.grounded && !k.dj && k.wasGrounded) startDepthJump(k);
+    k.wasGrounded = k.grounded;
+    const j = k.dj;
+    if (j) {
+      const e = (playTime - j.t0) / j.T;
+      const u = clamp(e, 0, 1);
+      k.ds = j.from + (j.to - j.from) * u * u * (3 - 2 * u);
+      if (k.grounded && playTime - j.t0 > 0.08) k.dj = null;   // landed: the size of what it stands on from here
+      else if (e > 4) k.dj = null;                             // it never lands (fell out): give up the plan
+      continue;
+    }
+    if (!k.grounded) continue;                                 // in the air: keep the size
+    const here = zoneScale(p.x, depthY(k.support, p.y + k.R));
+    k.ds += (here - k.ds) * Math.min(1, dt * 10);
+  }
+}
+/** A kitten has just jumped: where it will land, and its size there. */
+function startDepthJump(k) {
+  const hit = predictLanding(sim, k);
+  k.dj = { from: k.ds ?? 1, to: hit ? zoneScale(hit.x, depthY(hit.on, hit.y)) : k.ds ?? 1, t0: playTime, T: Math.max(0.15, hit?.t ?? 0.8) };
+}
+/** The label tab of a zone (it keeps its screen size), above its top left corner. */
+function zoneTab(z) {
+  return { x: z.x, y: z.y - 22 / view.z, w: 150 / view.z, h: 20 / view.z };
+}
+/** What of a zone is under the point: its label ('move'), a corner ('tl', 'tr', 'bl', 'br') or an edge ('t', 'b', 'l', 'r'). */
+function zoneHit(pt, tol) {
+  const zones = scene.zones || [];
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i];
+    const t = zoneTab(z);
+    if (pt.x >= t.x && pt.x <= t.x + t.w && pt.y >= t.y && pt.y <= t.y + t.h) return { z, part: 'move' };
+    const inX = pt.x >= z.x - tol && pt.x <= z.x + z.w + tol;
+    const inY = pt.y >= z.y - tol && pt.y <= z.y + z.h + tol;
+    if (!inX || !inY) continue;
+    if (sel?.kind === 'zone' && sel.id === z.id && Math.abs(pt.y - zoneMid(z)) < tol && pt.x > z.x + tol && pt.x < z.x + z.w - tol) return { z, part: 'm' };
+    const l = Math.abs(pt.x - z.x) < tol;
+    const r = Math.abs(pt.x - z.x - z.w) < tol;
+    const tp = Math.abs(pt.y - z.y) < tol;
+    const b = Math.abs(pt.y - z.y - z.h) < tol;
+    const part = (tp ? 't' : b ? 'b' : '') + (l ? 'l' : r ? 'r' : '');
+    if (part) return { z, part };
+  }
+  return null;
+}
+function dragZone(d, pt) {
+  const { z, o } = d;
+  const dx = Math.round(pt.x - d.px);
+  const dy = Math.round(pt.y - d.py);
+  const mid0 = zoneMid(o);
+  if (d.part === 'm') { z.mid = clamp(Math.round(mid0 + dy), z.y, z.y + z.h); return; }
+  if (d.part === 'move') { z.x = o.x + dx; z.y = o.y + dy; z.mid = mid0 + dy; return; }
+  z.mid = mid0;
+  if (d.part.includes('l')) { z.x = Math.min(o.x + dx, o.x + o.w - ZONE_MIN); z.w = o.x + o.w - z.x; }
+  if (d.part.includes('r')) z.w = Math.max(ZONE_MIN, o.w + dx);
+  if (d.part.includes('t')) { z.y = Math.min(o.y + dy, o.y + o.h - ZONE_MIN); z.h = o.y + o.h - z.y; }
+  if (d.part.includes('b')) z.h = Math.max(ZONE_MIN, o.h + dy);
+  z.mid = clamp(z.mid, z.y, z.y + z.h);
+}
+/** The rectangle dragged with the zone tool becomes a zone (a click alone makes none). */
+function addZone(d) {
+  const x = Math.round(Math.min(d.x0, d.x1));
+  const y = Math.round(Math.min(d.y0, d.y1));
+  const w = Math.round(Math.abs(d.x1 - d.x0));
+  const hh = Math.round(Math.abs(d.y1 - d.y0));
+  if (w < ZONE_MIN || hh < ZONE_MIN) return;
+  pushUndo();
+  const z = { id: uid('z'), x, y, w, h: hh, far: 0.8, near: 1.2 };
+  z.mid = Math.round(zoneMid(z));                     // the ground under it, else its middle
+  scene.zones.push(z);
+  setTool('select');
+  select({ kind: 'zone', id: z.id });
+}
+function drawZones() {
+  const pc = playerChar();
+  const one = (z, picked) => {
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, z.y, 0, z.y + z.h);
+    grad.addColorStop(0, 'rgba(75,50,255,.10)');
+    grad.addColorStop(1, 'rgba(75,50,255,.02)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.setLineDash(picked ? [] : [8 / T.z, 6 / T.z]);
+    ctx.lineWidth = (picked ? 2 : 1.5) / T.z;
+    ctx.strokeStyle = 'rgba(75,50,255,.75)';
+    ctx.strokeRect(z.x, z.y, z.w, z.h);
+    ctx.setLineDash([]);
+    if (z.far === undefined) { ctx.restore(); return; }
+    // the label tab, and the size at the far and the near edge
+    const t = zoneTab(z);
+    ctx.fillStyle = picked ? '#4b32ff' : 'rgba(75,50,255,.8)';
+    ctx.fillRect(t.x, t.y, t.w, t.h);
+    ctx.font = `600 ${11 / T.z}px Inter, system-ui, sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`Depth · far ${z.far}× → near ${z.near}×`, t.x + 6 / T.z, t.y + t.h / 2);
+    ctx.fillStyle = 'rgba(75,50,255,.9)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`far ${z.far}×`, z.x + z.w - 6 / T.z, z.y - 3 / T.z);
+    ctx.textBaseline = 'top';
+    ctx.fillText(`near ${z.near}×`, z.x + z.w - 6 / T.z, z.y + z.h + 3 / T.z);
+    // the 1x line: the kitten's own size (at first the ground it walks on)
+    const mid = zoneMid(z);
+    ctx.setLineDash([4 / T.z, 4 / T.z]);
+    ctx.strokeStyle = 'rgba(75,50,255,.9)';
+    ctx.beginPath();
+    ctx.moveTo(z.x, mid);
+    ctx.lineTo(z.x + z.w, mid);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('1×', z.x + z.w - 6 / T.z, mid - 3 / T.z);
+    if (picked) {
+      // how big the kitten is at the far and the near edge, and the corners to drag
+      if (pc) {
+        ctx.globalAlpha = 0.55;
+        drawCharacter(pc, z.x + 50, z.y, pc.defaultState, 0, { scale: playerSize() * z.far });
+        drawCharacter(pc, z.x + 110, mid, pc.defaultState, 0, { scale: playerSize() });
+        drawCharacter(pc, z.x + 170, z.y + z.h, pc.defaultState, 0, { scale: playerSize() * z.near });
+        ctx.globalAlpha = 1;
+      }
+      const hs = 8 / T.z;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#4b32ff';
+      ctx.lineWidth = 1.5 / T.z;
+      for (const [cx, cy] of [[z.x, z.y], [z.x + z.w, z.y], [z.x, z.y + z.h], [z.x + z.w, z.y + z.h]]) {
+        ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs);
+        ctx.strokeRect(cx - hs / 2, cy - hs / 2, hs, hs);
+      }
+    }
+    ctx.restore();
+  };
+  for (const z of scene.zones || []) one(z, sel?.kind === 'zone' && sel.id === z.id);
+  if (drag?.type === 'zone-new') {
+    one({ x: Math.min(drag.x0, drag.x1), y: Math.min(drag.y0, drag.y1), w: Math.abs(drag.x1 - drag.x0), h: Math.abs(drag.y1 - drag.y0) }, true);
+  }
+}
+function zonePanel(z) {
+  panel.append(
+    h('h3', {}, 'Depth zone'),
+    h('div', { class: 'pair' },
+      field('X', z.x, (v) => change('zx', () => { z.x = Math.round(v); })),
+      field('Y', z.y, (v) => change('zy', () => { z.y = Math.round(v); }))),
+    h('div', { class: 'pair' },
+      field('Width', z.w, (v) => change('zw', () => { z.w = Math.max(ZONE_MIN, Math.round(v)); })),
+      field('Height', z.h, (v) => change('zh', () => { z.h = Math.max(ZONE_MIN, Math.round(v)); }))),
+    field('Far (top edge)', z.far, (v) => change('zfar', () => { z.far = v; }), { tip: 'How big the kitten is at the top edge, the farthest it can go: 1 is its size.', kind: 'range', min: 0.3, max: 1.5, step: 0.05, suffix: '×' }),
+    field('1× line (Y)', Math.round(zoneMid(z)), (v) => change('zmid', () => { z.mid = clamp(Math.round(v), z.y, z.y + z.h); }), { tip: 'Where the kitten is its own size: at first the ground it walks on. Drag the dashed line in the scene.' }),
+    field('Near (bottom edge)', z.near, (v) => change('znear', () => { z.near = v; }), { tip: 'How big the kitten is at the bottom edge, the nearest: 1 is its size.', kind: 'range', min: 0.3, max: 1.5, step: 0.05, suffix: '×' }),
+    h('p', { class: 'hint' }, 'In the game the kitten is its own size on the dashed 1× line (at first the ground), smaller towards the top edge and bigger towards the bottom, so things placed higher look farther away and things placed lower nearer. On a thing, where the thing\'s picture starts at the bottom says how far it is; on the ground, its feet. When it jumps, its size changes smoothly on the way to where it will land. Only the picture changes: the jumps and the bumps stay the same. Drag the label to move it, the edges and corners to resize; Delete removes it.'),
+  );
+}
+
 /** Places and the steps' jumps (edit mode, tasks tab): every step faint, the one being filled in bold with the spread of its angles. */
 function drawTaskPaths() {
   const R = kittenR();
@@ -1760,6 +2005,17 @@ function playerChar() {
 const playerSize = () => ((playerChar()?.size || KITTEN_W) / KITTEN_W) * (scene.kitten.size || 1);
 /** Placed characters that are controllable: they play too, as more kittens. */
 const playingActors = () => scene.characters.filter((a) => charOf(a)?.controllable);
+/** Placed characters the player does not control: kittens with a body all the same (they fall, get pushed), never picked. */
+const npcActors = () => scene.characters.filter((a) => charOf(a) && !charOf(a)?.controllable);
+/** The kitten body of a placed character while playing, if it has one. */
+const kittenOfActor = (a) => (mode === 'play' && sim?.kittens?.find((k) => k.actor === a.id)) || null;
+/** Where a placed character's feet are: on its body while playing, else where it was put. */
+function actorPos(a) {
+  const k = kittenOfActor(a);
+  if (!k) return { x: a.x, y: a.y };
+  const p = k.pos();
+  return { x: p.x, y: p.y + k.R + 1 };
+}
 /** The scene's kittens for the events and the tasks: [key, name]; the start one is '@start', the others their placed id. */
 function kittenOptions() {
   const pc = playerChar();
@@ -1774,7 +2030,7 @@ function pickKittenByKey(key) {
 let activeKitten = 0;
 /** Moves another kitten: the paw jumps it and the camera follows it. */
 function pickKitten(i) {
-  if (!sim?.kittens?.[i]) return;
+  if (!sim?.kittens?.[i] || sim.kittens[i].npc) return;
   activeKitten = i;
   sim.kitten = sim.kittens[i];
   // the others stand like things until they are picked
@@ -1786,9 +2042,10 @@ function pickKitten(i) {
 /** While playing with more than one kitten: a small button for each at the top right; the lit one is moved. */
 function renderPlayers() {
   const box = $('[data-players]');
-  const list = sim?.kittens?.length > 1 ? sim.kittens : [];   // shown only while playing (CSS)
+  const players = (sim?.kittens || []).map((k, i) => ({ k, i })).filter(({ k }) => !k.npc);
+  const list = players.length > 1 ? players : [];   // shown only while playing (CSS)
   box.hidden = !list.length;
-  box.replaceChildren(...list.map((k, i) => {
+  box.replaceChildren(...list.map(({ k, i }) => {
     const first = stateOf(k.ch, 'idle')?.frames[0];
     return h('button', { type: 'button', class: i === activeKitten ? 'on' : '', title: k.ch?.name || 'Kitten', onclick: () => pickKitten(i) },
       first ? h('img', { src: dataUrl(first), alt: '' }) : icon('cat'));
@@ -1856,7 +2113,8 @@ function actorBox(a) {
   if (!im || !k) return null;
   const w = im.naturalWidth * k;
   const hh = im.naturalHeight * k;
-  return { x0: a.x - w / 2, x1: a.x + w / 2, y0: a.y - hh, y1: a.y };
+  const { x, y } = actorPos(a);
+  return { x0: x - w / 2, x1: x + w / 2, y0: y - hh, y1: y };
 }
 function drawActors() {
   for (const a of scene.characters) {
@@ -1880,7 +2138,7 @@ function placeCharacter(ch, x, y) {
   pushUndo();
   const a = { id: uid('a'), character: ch.id, x: round(x), y: round(y), scale: 1, flip: false, state: ch.defaultState };
   scene.characters.push(a);
-  select({ kind: 'actor', id: a.id });
+  renderSaveButton();   // dropped, not picked: a click on it picks it, so several can be dropped one after another
 }
 function actorPanel(a) {
   const ch = charOf(a);
@@ -2432,7 +2690,7 @@ function drawBubbles(ox, oy, sw, sh) {
     let bottom = null;                                    // ... and under its feet, if there is no room above
     if (a && !hiddenIds.has(a.id)) {
       if (inOverlays) { const cb = overlayCharBox(a); if (cb) { top = { x: ox + cb.x + cb.w / 2, y: oy + cb.y }; bottom = { x: top.x, y: oy + cb.y + cb.h }; } }
-      else { const box = actorBox(a); if (box) { top = { x: a.x, y: box.y0 }; bottom = { x: a.x, y: box.y1 }; } }
+      else { const box = actorBox(a); if (box) { const cx = (box.x0 + box.x1) / 2; top = { x: cx, y: box.y0 }; bottom = { x: cx, y: box.y1 }; } }
     }
     ctx.save();
     ctx.font = '600 21px Inter, system-ui, sans-serif';
@@ -2679,7 +2937,7 @@ function placeItem(it, x, y) {
     q.pulley = { with: p.id, top: p.pulley.top };
     scene.placed.push(q);
   }
-  select({ kind: 'placed', id: p.id });
+  renderSaveButton();   // dropped, not picked: a click on it picks it, so several can be dropped one after another
   startSettle();
 }
 // ---------------------------------------------------------------- layers: what is drawn over what
@@ -2731,6 +2989,7 @@ function removeSelected() {
   if (sel.kind === 'overlayItem') { const it = selected(); if (it) deleteOverlayItem(it); return; }
   if (sel.kind === 'control') { const id = sel.id; change('ctl-del', () => { scene.controls = controlsOf().filter((c) => c.id !== id); }); select(null); return; }
   if (sel.kind === 'place') { removePlace(sel.id); select(null); return; }
+  if (sel.kind === 'zone') { const id = sel.id; change('zone-del', () => { scene.zones = scene.zones.filter((z) => z.id !== id); }); select(null); return; }
   if (sel.kind !== 'placed' && sel.kind !== 'solid' && sel.kind !== 'actor' && sel.kind !== 'overlay') return;
   pushUndo();
   if (sel.kind === 'overlay') scene.overlays = scene.overlays.filter((e) => e.id !== sel?.id);
@@ -2752,12 +3011,13 @@ async function openScene(id) {
     scene.characters ||= [];
     scene.overlays = (scene.overlays || []).filter((e) => e.kind === 'item');   // overlays are pictures only
     scene.solids ||= [];
+    scene.zones ||= [];
     const oldH = scene.h;
-    scene.h = CAMERA.h;                  // always the camera's height
+    scene.h = Math.max(CAMERA.h, Math.round(scene.h || CAMERA.h));   // at least the camera's height; taller is fine
     undoStack.length = 0;
     redoStack.length = 0;
-    dirty = oldH !== CAMERA.h && !readOnly;
-    if (dirty) flash(`The scene's height is now ${CAMERA.h} (it was ${oldH}): save to keep it.`);
+    dirty = oldH !== scene.h && !readOnly;
+    if (dirty) flash(`The scene's height is now ${scene.h} (it was ${oldH}): save to keep it.`);
     sel = null;
     try { localStorage.setItem('ak-editor-scene', id); } catch { /* fine */ }
     fitView();
@@ -2832,12 +3092,22 @@ function placedToWorld(p, it, ix, iy) {
   const ly = (iy - it.h / 2) * ky;
   return { x: p.x + lx * Math.cos(a) - ly * Math.sin(a), y: p.y + lx * Math.sin(a) + ly * Math.cos(a) };
 }
+/** A point on a placed item's picture (not its physics outline): any pixel that is not see-through, a few pixels around too. */
 function hitPlaced(p, wx, wy) {
   const it = itemOf(p);
   if (!it) return false;
   const { ix, iy } = placedLocal(p, it, wx, wy);
-  if (it.outline?.length >= 3) return pointInPolygon(ix, iy, it.outline);
-  return ix >= 0 && iy >= 0 && ix <= it.w && iy <= it.h;
+  if (ix < 0 || iy < 0 || ix > it.w || iy > it.h) return false;
+  const a = alphaCache.get(it.image);
+  if (!a) { alphaOf(it.image).catch(() => {}); return true; }    // until its pixels are read: the picture's box
+  const k = a.w / it.w;
+  const r = Math.max(1, Math.round(3 * k));
+  const cx = Math.floor(ix * k);
+  const cy = Math.floor(iy * k);
+  for (let y = Math.max(0, cy - r); y <= Math.min(a.h - 1, cy + r); y++) {
+    for (let x = Math.max(0, cx - r); x <= Math.min(a.w - 1, cx + r); x++) if (a.alpha[y * a.w + x] > 20) return true;
+  }
+  return false;
 }
 function distToSegment(px, py, a, b) {
   const dx = b[0] - a[0];
@@ -2881,6 +3151,7 @@ function setTool(t) {
   draft = null;
   for (const b of $$('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   const tips = {
+    zone: 'Depth zone: drag a rectangle. At its top edge (far) the kitten is smaller, at its bottom edge (near) bigger.',
     line: 'Ground: click places a point, dragging draws freely. Double click or Enter finishes, Backspace removes the last point, Esc cancels.',
   };
   help.textContent = tips[t] || '';
@@ -2925,6 +3196,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button === 2) return;
   const tol = 8 / view.z;
 
+  if (tool === 'zone') {
+    drag = { type: 'zone-new', x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+    return;
+  }
   if (tool === 'line') {
     if (!draft) draft = { kind: 'line', points: [], down: false, last: null, free: false };
     draft.points.push([pt.x, pt.y]);
@@ -2948,6 +3223,14 @@ canvas.addEventListener('pointerdown', (e) => {
       drag = { type: 'point', s: cur, i };
       return;
     }
+  }
+  // a depth zone: its label, or its edges and corners once it is picked
+  const zh = zoneHit(pt, tol);
+  if (zh && (zh.part === 'move' || (sel?.kind === 'zone' && sel.id === zh.z.id))) {
+    if (sel?.kind !== 'zone' || sel.id !== zh.z.id) select({ kind: 'zone', id: zh.z.id });
+    pushUndo();
+    drag = { type: 'zone', part: zh.part, z: zh.z, px: pt.x, py: pt.y, o: { ...zh.z } };
+    return;
   }
   // a control's icon
   const ctl = controlAt(pt);
@@ -3021,6 +3304,12 @@ canvas.addEventListener('pointerdown', (e) => {
     drag = { type: 'move', p, dx: pt.x - p.x, dy: pt.y - p.y, moved: false };
     return;
   }
+  if (zh) {                                           // the edge of a zone not picked yet: pick it
+    select({ kind: 'zone', id: zh.z.id });
+    pushUndo();
+    drag = { type: 'zone', part: 'move', z: zh.z, px: pt.x, py: pt.y, o: { ...zh.z } };
+    return;
+  }
   for (let i = scene.solids.length - 1; i >= 0; i--) {
     const s = scene.solids[i];
     if (!hitSolid(s, pt.x, pt.y, tol)) continue;
@@ -3085,6 +3374,11 @@ canvas.addEventListener('pointermove', (e) => {
     drag.spot.y = Math.round(clamp(pt.y - drag.dy, 0, scene.h));
   } else if (drag.type === 'scene-size') {
     resizeScene(drag, pt);
+  } else if (drag.type === 'zone-new') {
+    drag.x1 = pt.x;
+    drag.y1 = pt.y;
+  } else if (drag.type === 'zone') {
+    dragZone(drag, pt);
   }
 });
 
@@ -3095,10 +3389,11 @@ canvas.addEventListener('pointerup', (e) => {
   const d = drag;
   drag = null;
   if (d.type === 'pan') { if (d.clear) select(null); return; }
+  if (d.type === 'zone-new') { addZone(d); return; }
   dropEmptyUndo();
   if (d.type === 'overlay' && d.library) saveLibrary();
   renderPanel();
-  if (d.type === 'camera-move' || d.type === 'overlay' || d.type === 'place') return;
+  if (d.type === 'camera-move' || d.type === 'overlay' || d.type === 'place' || d.type === 'zone') return;
   startSettle();
 });
 
@@ -3107,7 +3402,12 @@ canvas.addEventListener('dblclick', (e) => {
   if (draft) { finishDraft(); return; }
   const pt = stagePoint(e);
   const s = selected();
-  if (sel?.kind === 'placed' && s) { const it = itemOf(s); if (it) openItemEditor(it); return; }
+  // a double click on an item in the scene opens its window (the topmost one under the point, picked or not)
+  if (sel?.kind !== 'solid') {
+    const p = [...scene.placed].reverse().find((q) => hitPlaced(q, pt.x, pt.y));
+    const it = p && itemOf(p);
+    if (it) { openItemEditor(it); return; }
+  }
   if (sel?.kind !== 'solid' || !s) return;
   // add a point on the nearest edge of the selected solid's drawn points
   const n = s.kind === 'shape' ? s.points.length : s.points.length - 1;
@@ -3188,7 +3488,7 @@ let settleMoved = false;
 let settleQuiet = 0;
 function startSettle() {
   if (!opts.gravity || mode !== 'edit') return;
-  if (!scene.placed.some((p) => p.interactive !== false && !p.bonus && holdOf(p, itemOf(p)) !== 'static')) return;
+  if (!scene.placed.some((p) => !isDecor(p, itemOf(p)) && !p.bonus && holdOf(p, itemOf(p)) !== 'static')) return;
   try { settleSim = buildWorld(pl, scene, library, { kitten: false }); settleT = 0; settleQuiet = 0; settleMoved = false; } catch (e) { flash('Physics did not start: ' + e.message, true); return; }
   // as at the start of play: things hidden at the start are not there, so nothing comes to rest on them
   for (const { body, placed } of settleSim.bodies) if (placed.hidden) body.setActive(false);
@@ -3266,6 +3566,7 @@ function startFlow() {
   lastSaid = new Map();
   hiddenIds = new Set([...scene.placed, ...speakers(), ...(scene.overlays || [])].filter((x) => x.hidden).map((x) => x.id));
   for (const e of sim?.bodies || []) if (hiddenIds.has(e.placed.id)) e.body.setActive(false);
+  for (const k of sim?.kittens || []) if (k.actor && hiddenIds.has(k.actor)) k.body.setActive(false);
   const s = sim;
   flow = createRunner(scene.flow || newFlow(), {
     stars: () => s?.kitten?.won.size || 0,
@@ -3358,6 +3659,8 @@ function setShown(id, visible) {
   if (visible) hiddenIds.delete(id); else hiddenIds.add(id);
   const e = sim?.bodies.find((x) => x.placed.id === id);
   if (e) { e.body.setActive(visible); if (visible) e.body.setAwake(true); }
+  const k = sim?.kittens?.find((x) => x.actor === id);
+  if (k) { k.body.setActive(visible); if (visible) k.body.setAwake(true); }
 }
 /** The state a character shows now: the one the events gave it, else the one it starts in. */
 function playStateOf(a) {
@@ -3384,7 +3687,7 @@ function whereIs(id) {
   const b = sim?.bodies.find((x) => x.placed.id === id);
   if (b) { const p = b.body.getPosition(); return { x: p.x * PPM, y: p.y * PPM }; }
   const a = scene.characters.find((x) => x.id === id);
-  return a ? { x: a.x, y: a.y } : null;
+  return a ? actorPos(a) : null;
 }
 /** Tells the flow when the kitten steps into a zone it waits for; stepping out and in again tells it again. */
 function stepNear() {
@@ -3492,11 +3795,11 @@ function setPlayButton(on) {
 function buildLevel() {
   const pc = playerChar();
   // the controllable characters in the scene are kittens too: at their feet, their body's middle a radius up
-  const actors = playingActors();
+  const actors = [...playingActors(), ...npcActors()];
   const others = actors.map((a) => {
     const ch = /** @type {any} */ (charOf(a));
     const size = ((ch.size || KITTEN_W) / KITTEN_W) * (a.scale || 1);
-    return { x: a.x, y: a.y - 28 * size - 1, size, weight: ch.weight, bounce: ch.bounce, friction: ch.friction };
+    return { x: a.x, y: a.y - 28 * size - 1, size, weight: ch.weight, bounce: ch.bounce, friction: ch.friction, npc: !ch.controllable };
   });
   try { sim = buildWorld(pl, scene, library, { player: { size: playerSize(), weight: pc?.weight, bounce: pc?.bounce }, others }); } catch (e) { flash('Physics did not start: ' + e.message, true); return false; }
   // each kitten knows its character and its size in this scene, for drawing it and for its jump
@@ -3828,7 +4131,9 @@ function stepPlay(dt) {
     for (const kk of sim.kittens) if (kk !== k) kk.step(1 / 120, {}, false);
     sim.update(1 / 120);
   }
-  const events = sim.kittens.flatMap((kk) => kk.events.splice(0).map((ev) => ({ ...ev, who: kk.key })));
+  for (const kk of sim.kittens) if (kk.events.some((ev) => ev.type === 'jump')) startDepthJump(kk);
+  stepDepth(dt);
+  const events = sim.kittens.flatMap((kk) => kk.events.splice(0).filter((ev) => !kk.npc || ev.type === 'land').map((ev) => ({ ...ev, who: kk.key })));
   stepFlow(dt, events);
   stepTasks();
   for (const ev of events) {
@@ -3997,8 +4302,8 @@ function depthRows() {
     set: (v) => { l.dist = v; }, pick: () => select({ kind: 'scene' }), on: false,
   }));
   for (const p of scene.placed) {
-    if (p.interactive !== false) continue;
     const it = itemOf(p);
+    if (!isDecor(p, it)) continue;
     const half = it ? (it.size * (p.scale || 1)) / 2 : 20;
     rows.push({
       key: 'dist' + p.id, kind: 'placed', dist: p.dist ?? 0, d: depthOf(p), x0: p.x - half, x1: p.x + half, zero: true,
@@ -4065,7 +4370,7 @@ function drawDepthView() {
   c.fillText('camera frame', g.sx(cx - CAMERA.w / 2) + 4, g.y(1) + 12);
   // the things with physics are always in the scene: small marks on its line
   c.fillStyle = 'rgba(22,22,29,.45)';
-  for (const p of scene.placed) if (p.interactive !== false) c.fillRect(g.sx(p.x) - 1, g.y(1) - 5, 2, 10);
+  for (const p of scene.placed) if (!isDecor(p, itemOf(p))) c.fillRect(g.sx(p.x) - 1, g.y(1) - 5, 2, 10);
   // the bars, far ones first; the main background is the scene's line itself
   const rows = depthRows().sort((a, b) => a.d - b.d);
   for (const r of rows) {
@@ -4136,7 +4441,7 @@ const endDepthDrag = () => {
 depthCanvas.addEventListener('pointerup', endDepthDrag);
 depthCanvas.addEventListener('pointercancel', endDepthDrag);
 /** A decoration's depth (things that take part in the physics are always in the scene, depth 1). */
-const depthOf = (p) => (p.interactive === false ? depthAt(p.dist ?? 0) : 1);
+const depthOf = (p) => (isDecor(p, itemOf(p)) ? depthAt(p.dist ?? 0) : 1);
 /** The decorations behind the background (front: false) or in front of the kitten (front: true), farthest first. */
 function drawDepthDecor(front) {
   const list = scene.placed.filter((p) => depthOf(p) !== 1 && depthOf(p) > 1 === front).sort((a, b) => depthOf(a) - depthOf(b));
@@ -4566,9 +4871,22 @@ function sceneEdgeHit(pt, tol) {
   const near = (v, edge) => v > edge - tol && v < edge + tol * 0.4;
   const nearEnd = (v, edge) => v < edge + tol && v > edge - tol * 0.4;
   if (pt.x < -tol || pt.x > scene.w + tol || pt.y < -tol || pt.y > scene.h + tol) return null;
-  // only sideways: the height is always the camera's
-  const e = { l: near(pt.x, 0), r: nearEnd(pt.x, scene.w), t: false, b: false };
-  return e.l || e.r ? e : null;
+  const e = { l: near(pt.x, 0), r: nearEnd(pt.x, scene.w), t: near(pt.y, 0), b: nearEnd(pt.y, scene.h) };
+  return e.l || e.r || e.t || e.b ? e : null;
+}
+/** The scene's height from the settings: it grows or shrinks at the top, so everything stays where it is on the floor. */
+function setSceneHeight(v) {
+  const h = clamp(Math.round(v), CAMERA.h, 20000);
+  const dy = h - scene.h;
+  if (!dy) return;
+  scene.h = h;
+  for (const p of scene.placed) p.y += dy;
+  for (const sl of scene.solids) sl.points = sl.points.map(([x, y]) => [x, y + dy]);
+  for (const a of scene.characters) a.y += dy;
+  for (const z of scene.zones || []) { z.y += dy; if (Number.isFinite(z.mid)) z.mid += dy; }
+  for (const pl of scene.places || []) pl.y += dy;
+  scene.kitten.y += dy;
+  if (scene.camera) scene.camera = { ...scene.camera, y: scene.camera.y + dy };
 }
 /** Resizes the scene from a drag. Growing or shrinking on the left or top moves everything with that edge, so nothing jumps on screen. */
 function resizeScene(d, pt) {
@@ -4576,7 +4894,7 @@ function resizeScene(d, pt) {
   const mx = (pt.sx - d.sx) / view.z;
   const my = (pt.sy - d.sy) / view.z;
   const w = clamp(Math.round(d.w0 + (e.r ? mx : e.l ? -mx : 0)), 200, 20000);
-  const h = clamp(Math.round(d.h0 + (e.b ? my : e.t ? -my : 0)), 200, 20000);
+  const h = clamp(Math.round(d.h0 + (e.b ? my : e.t ? -my : 0)), CAMERA.h, 20000);   // never lower than the camera
   const dx = e.l ? w - d.w0 : 0;
   const dy = e.t ? h - d.h0 : 0;
   scene.w = w;
@@ -4584,6 +4902,8 @@ function resizeScene(d, pt) {
   scene.placed.forEach((p, i) => { p.x = o.placed[i].x + dx; p.y = o.placed[i].y + dy; });
   scene.solids.forEach((sl, i) => { sl.points = o.solids[i].points.map(([x, y]) => [x + dx, y + dy]); });
   scene.characters.forEach((a, i) => { a.x = o.characters[i].x + dx; a.y = o.characters[i].y + dy; });
+  (scene.zones || []).forEach((z, i) => { const oz = o.zones[i]; z.x = oz.x + dx; z.y = oz.y + dy; if (Number.isFinite(oz.mid)) z.mid = oz.mid + dy; });
+  (scene.places || []).forEach((pl, i) => { pl.x = o.places[i].x + dx; pl.y = o.places[i].y + dy; });
   scene.kitten.x = o.kitten.x + dx;
   scene.kitten.y = o.kitten.y + dy;
   if (o.camera) scene.camera = { ...o.camera, x: o.camera.x + dx, y: o.camera.y + dy };
@@ -4596,8 +4916,7 @@ function drawSceneHandles() {
   ctx.lineWidth = 1.2 / T.z;
   ctx.strokeStyle = 'rgba(40,40,90,.45)';
   ctx.fillStyle = '#fff';
-  for (const x of [0, scene.w]) {   // the left and right edges: the height is the camera's
-    const y = scene.h / 2;
+  for (const [x, y] of [[0, scene.h / 2], [scene.w, scene.h / 2], [scene.w / 2, 0], [scene.w / 2, scene.h]]) {   // the middle of every edge
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.strokeRect(x - r, y - r, r * 2, r * 2);
   }
@@ -4710,7 +5029,8 @@ function drawPlayKitten(k) {
   const name = k.frame();
   const [state, fi] = frameOfName(name);
   const ch = k.ch || playerChar();
-  const ks = k.drawScale || scene.kitten.size || 1;
+  const ds = k.ds ?? 1;                       // the depth zones: smaller far away, bigger near
+  const ks = (k.drawScale || scene.kitten.size || 1) * ds;
   // the shadow on whatever is under the kitten
   let ground = null;
   const from = { x: p.x / PPM, y: p.y / PPM };
@@ -4724,11 +5044,18 @@ function drawPlayKitten(k) {
     const fade = clamp(1 - height / 260, 0.15, 1);
     ctx.fillStyle = `rgba(40,25,40,${0.22 * fade})`;
     ctx.beginPath();
-    ctx.ellipse(p.x, ground + 1, k.R * 0.85 * (0.6 + 0.4 * fade), k.R * 0.18 * fade, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, ground + 1, k.R * ds * 0.85 * (0.6 + 0.4 * fade), k.R * ds * 0.18 * fade, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   const wide = 1 + k.squash * 0.45;
   const tall = 1 - k.squash * 0.45;
+  // a kitten the player does not control, standing: the state the events gave it (talking, sleeping…), else its own
+  const act = k.npc && k.grounded ? scene.characters.find((x) => x.id === k.actor) : null;
+  const told = act && playStateOf(act);
+  if (told && (playStates.has(act.id) || told.state !== ch.defaultState)) {
+    drawCharacter(ch, p.x, p.y + k.R + 1, told.state, told.t, { scale: ks, flip: k.face < 0 });
+    return;
+  }
   if (!k.grounded && k.airT > 0.05 && !name.startsWith('big_')) {
     const lean = clamp(Math.atan2(v.y, Math.abs(v.x) + 0.001) * 0.32, -0.45, 0.6) * k.face;
     drawCharFrame(ch, state, fi, p.x, p.y, { scale: ks, flip: k.face, rot: lean, sx: wide, sy: tall, anchor: 'middle' });
@@ -4897,14 +5224,14 @@ function draw(dt) {
       }
       drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip);
       if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
-      if (opts.bodies && placed.interactive !== false) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
+      if (opts.bodies && !isDecor(placed, item)) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }
     for (const cl of sim.cloths || []) if (cl.item) drawClothPicture(cl); else drawCloth(cl.solid, clothPoints(cl));
     for (const sh of sim.shards) drawShard(sh);
     drawTargetStars();
     drawActors();
     if (opts.bodies) drawSolids(true);
-    if (sim.kitten) { for (const kk of sim.kittens) if (kk !== sim.kitten) drawPlayKitten(kk); drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); drawLaserMark(); }
+    if (sim.kitten) { for (const kk of sim.kittens) if (kk !== sim.kitten && !(kk.actor && hiddenIds.has(kk.actor))) drawPlayKitten(kk); drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); drawLaserMark(); }
     drawDepthDecor(true);
     drawLevels(true);
     drawVignette(cam);
@@ -4929,9 +5256,9 @@ function draw(dt) {
     if (!it || depthOf(p) !== 1) continue;
     if (p.hidden) ctx.globalAlpha = 0.4;          // hidden at the start: the events show it
     drawItemAt(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip);
-    if (p.interactive !== false && !p.bonus && holdOf(p, it) === 'hang') { const n = placedToWorld(p, it, ...(it.nail || nailOf(it))); drawNail(n.x, n.y); }
+    if (!isDecor(p, it) && !p.bonus && holdOf(p, it) === 'hang') { const n = placedToWorld(p, it, ...(it.nail || nailOf(it))); drawNail(n.x, n.y); }
     ctx.globalAlpha = 1;
-    if (opts.bodies && p.interactive !== false) drawPieces(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip, holdOf(p, it) !== 'static' ? 'rgba(255,45,111,1)' : 'rgba(79,157,255,1)');
+    if (opts.bodies && !isDecor(p, it)) drawPieces(it, p.x, p.y, rad(p.angle), p.scale || 1, p.flip, holdOf(p, it) !== 'static' ? 'rgba(255,45,111,1)' : 'rgba(79,157,255,1)');
   }
   drawTargetStars();
   drawActors();
@@ -4945,6 +5272,7 @@ function draw(dt) {
   { const c = cameraOf(); drawVignette(c); drawKittenLight(scene.kitten.x, scene.kitten.y, c); drawOverlays(c.x, c.y); }
   if (tasksEditable()) drawTaskPaths();
   drawNearZones();
+  drawZones();
   drawCameraFrame();
   if (depthPreview) {
     // the camera moved in the view from above: where it is now
@@ -5292,7 +5620,7 @@ function flowNames() {
   // what the kitten can come near: the things and the characters in the scene (not the overlays, they are on the screen)
   const near = [...scene.placed.map((p) => [p.id, itemName(p)]), ...scene.characters.map((a) => [a.id, charOf(a)?.name || 'character'])];
   // what the kitten can touch: the things it can stand on or bump (not decoration), the lines and the shapes, by name
-  const solid = scene.placed.filter((p) => p.interactive !== false && !p.bonus);
+  const solid = scene.placed.filter((p) => !isDecor(p, itemOf(p)) && !p.bonus);
   const touchable = [
     ...solid.map((p) => [p.id, itemName(p)]),
     ...(scene.solids || []).map((s, i) => [s.id, s.name || `${s.kind === 'shape' ? 'shape' : 'line'} ${i + 1}`])];
@@ -5588,9 +5916,10 @@ function openItemEditor(item, isNew = false) {
     h('p', { class: 'hint' }, 'For a shelf or a table: the kitten passes through the item when jumping from below and lands on top. From the sides and above it is solid. Only for the kitten: other items do not pass.'),
     h('hr'),
     h('h4', {}, 'Breaking'),
+    field('Just background', !!work.decor, (v) => { work.decor = v; }, { kind: 'check', tip: 'Only a picture for looks (a rug, a picture on the wall): nothing touches it, it does not fall and is not a goal. Each copy in a scene can still be made interactive.' }),
     field('Breaks', !!work.breakable, (v) => { work.breakable = v; }, { kind: 'check' }),
     field('Strength', work.strength ?? 6, (v) => { work.strength = v; }, { tip: 'How hard a hit it takes before breaking, in m/s: a cup about 4, a box about 12. Only with "Breaks".', kind: 'range', min: 1, max: 20, step: 0.5, suffix: ' m/s' }),
-    field('Breaks when the kitten hits it', work.kittenBreaks !== false, (v) => { work.kittenBreaks = v; }, { kind: 'check' }),
+    field('Breaks when the kitten hits it', !!work.kittenBreaks, (v) => { work.kittenBreaks = v; }, { kind: 'check', tip: 'Off (the default): the kitten cannot break it by jumping on it; it has to push it off so it falls and breaks.' }),
     h('p', { class: 'hint' }, 'Without "kitten hits it" the kitten cannot break it by jumping on it: it has to push it so it falls and breaks. Only items that fall and can be pushed break.'),
     h('hr'),
     h('h4', {}, 'Outline for physics'),
@@ -5935,10 +6264,11 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (draft) { draft = null; } else select(null); return; }
   if (e.key === 'Enter' && draft) { finishDraft(); return; }
   if (e.key === 'Backspace' && draft) { draft.points.pop(); if (!draft.points.length) draft = null; e.preventDefault(); return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay' || sel?.kind === 'place' || sel?.kind === 'control') { e.preventDefault(); removeSelected(); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel?.kind === 'placed' || sel?.kind === 'solid' || sel?.kind === 'actor' || sel?.kind === 'overlay' || sel?.kind === 'place' || sel?.kind === 'control' || sel?.kind === 'zone') { e.preventDefault(); removeSelected(); } return; }
   const k = e.key.toLowerCase();
   if (k === 'v') setTool('select');
   else if (k === 'l') setTool('line');
+  else if (k === 'z') setTool('zone');
   else if (k === 'p') startPlay();
   else if (k === 'd') toggleDepthView();
   else if (k === 'f' && sel?.kind === 'placed') { const p = selected(); if (p) { pushUndo(); p.flip = !p.flip; renderPanel(); startSettle(); } }

@@ -1,0 +1,33 @@
+{
+ "name": "Висока етажерка",
+ "description": "От пакета „kitty assets and animations“.",
+ "body": "static",
+ "friction": 0.6,
+ "bounce": 0.1,
+ "density": 1,
+ "size": 193,
+ "image": "room-item-01.png",
+ "w": 579,
+ "h": 983,
+ "detail": 12.7,
+ "outline": [
+  [
+   13,
+   0.3
+  ],
+  [
+   575,
+   8.3
+  ],
+  [
+   563,
+   983
+  ],
+  [
+   17,
+   983
+  ]
+ ],
+ "breakable": false,
+ "kittenBreaks": false
+}
