@@ -47,9 +47,9 @@ export const GUIDE = [
       <ul>
         <li><b>Kind:</b> "Static (like furniture)", "Falls and can be pushed", or <b>"Hanging and can be pushed"</b>: hangs on the brown nail you drag over the picture; it swings, and a hard hit knocks it down ("Force that knocks it off", 0 = never; "How much it swings").</li>
         <li><b>Friction, Bounce, Weight (density).</b></li>
-        <li><b>The kitten jumps through it from below:</b> for shelves and tables.</li>
+        <li><b>Stops the kitten:</b> the item as a little box with a checkbox on each side. A ticked side (solid green) stops the kitten; through an unticked one (dashed) it passes in front of the item. Only the top: a box or a shelf it lands on from any way, without hitting the edge. Top and the sides: a table it jumps onto from below. Other items always bump.</li>
         <li><b>Breaking:</b> "Breaks", "Strength" and "Breaks when the kitten hits it" (off by default: the kitten has to push it off so it falls and breaks). A broken item falls apart into pieces of its own picture.</li>
-        <li><b>Outline for physics:</b> the green line is the item's body. Drag the points; double click on the line adds a point, right click removes one. "Detail" traces it again.</li>
+        <li><b>Areas for physics:</b> the green lines are the item's body. Area 1 is traced from the picture ("Detail" traces it again); "+ Area" adds another one, say the top of a sofa's back besides its seat. Click an area to edit it, drag the points; double click on a line adds a point, right click removes one; "Remove this area" deletes an added one.</li>
       </ul>`,
   },
   {

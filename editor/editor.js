@@ -4,7 +4,7 @@
 
 import * as pl from './vendor/planck.mjs';
 import { outlineFromAlpha, pointInPolygon, simplifyLine, convexPieces, selfIntersects } from './shapes.js';
-import { predictLanding, PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, clothPoints, CLOTH_THICK, isClothPicture, liftPairs, liftHook, holdOf, isDecor, nailOf, NAIL_GRIP, SWING } from './play.js';
+import { SIDES, stopsOf, areasOf, predictLanding, PPM, SHARD_LIFE, SHARD_FADE, targetKind, starsOf, goalsOf, buildWorld, piecesOf, itemScale, settled, solidPoints, clothPoints, CLOTH_THICK, isClothPicture, liftPairs, liftHook, holdOf, isDecor, nailOf, NAIL_GRIP, SWING } from './play.js';
 import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, NEAR_R, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
@@ -730,7 +730,7 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 
 /** The editor's version, major.minor.fix: a fix is the next fix (2.1.1), a new feature the next minor (2.2.0), a big change
  * the next major (3.0.0); each one kept is in the README ("Версии") and is the git tag angle-kittens-editor-v<version>. */
-const EDITOR_VERSION = '2.2.0';
+const EDITOR_VERSION = '2.3.0';
 function renderMenu() {
   const entry = (iconName, text, fn, { key = '', cls = '' } = {}) => h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => { openMenu(false); fn(); } }, icon(iconName), text, key ? h('span', { class: 'key' }, key) : null);
   menu.innerHTML = '';
@@ -5847,14 +5847,18 @@ function openItemEditor(item, isNew = false) {
   const modal = itemsView;
   const work = JSON.parse(JSON.stringify(item));
   let showPieces = true;
-  /** @type {null | { i?: number, nail?: boolean }} */
+  /** The area being edited: 0 is the outline traced from the picture, 1… the areas added by hand (work.areas). */
+  let cur = 0;
+  const areas = () => areasOf(work);
+  /** @type {null | { a?: number, i?: number, nail?: boolean }} */
   let dragPoint = null;
   modal.innerHTML = '';
-  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Green: the outline for physics. Drag a point to move it; double click on the line adds a point; right click (or Alt + click) removes a point.'));
+  const view2 = h('div', { class: 'view' }, h('canvas'), h('div', { class: 'tip' }, 'Green: the areas for physics. Click an area to edit it; drag a point to move it; double click on a line adds a point; right click (or Alt + click) removes a point.'));
   const c2 = /** @type {HTMLCanvasElement} */ (view2.querySelector('canvas'));
   const g = /** @type {CanvasRenderingContext2D} */ (c2.getContext('2d'));
   const info = h('p', { class: 'hint' });
   const warn = h('p', { class: 'warn' });
+  const removeAreaBtn = h('button', { type: 'button', class: 'danger', onclick: () => removeArea() }, 'Remove this area');
   const thumbImg = h('img', { class: 'thumb', src: work.image ? dataUrl(work.image) : '', alt: '', hidden: !work.image });
   const sizeTag = h('b', {}, work.image ? `${work.w}×${work.h}` : '');
   const pictureLabel = h('span', {}, work.image ? 'Change the picture' : 'Pick a picture');
@@ -5912,8 +5916,8 @@ function openItemEditor(item, isNew = false) {
     field('Friction', work.friction, (v) => { work.friction = v; }, { tip: 'How slippery the item is: 0 slides like ice, 1 stops at once.', kind: 'range', min: 0, max: 1, step: 0.05 }),
     field('Bounce', work.bounce, (v) => { work.bounce = v; }, { tip: 'How much it bounces when it falls or is hit: 0 not at all, 1 like a ball.', kind: 'range', min: 0, max: 1, step: 0.05 }),
     field('Weight (density)', work.density, (v) => { work.density = v; }, { tip: 'How heavy it is for its size: a heavy one is hard to push and turn, a light one easy.', kind: 'range', min: 0.1, max: 5, step: 0.1 }),
-    field('The kitten jumps through it from below', !!work.passBelow, (v) => { if (v) work.passBelow = true; else delete work.passBelow; }, { kind: 'check' }),
-    h('p', { class: 'hint' }, 'For a shelf or a table: the kitten passes through the item when jumping from below and lands on top. From the sides and above it is solid. Only for the kitten: other items do not pass.'),
+    sidesBox(),
+    h('p', { class: 'hint' }, 'A ticked side stops the kitten; through an unticked one it passes in front of the item. Only the top: a shelf or a box it lands on from any way, without hitting the edge. Top and the sides: a table it jumps onto from below. Only for the kitten: other items always bump.'),
     h('hr'),
     h('h4', {}, 'Breaking'),
     field('Just background', !!work.decor, (v) => { work.decor = v; }, { kind: 'check', tip: 'Only a picture for looks (a rug, a picture on the wall): nothing touches it, it does not fall and is not a goal. Each copy in a scene can still be made interactive.' }),
@@ -5922,9 +5926,13 @@ function openItemEditor(item, isNew = false) {
     field('Breaks when the kitten hits it', !!work.kittenBreaks, (v) => { work.kittenBreaks = v; }, { kind: 'check', tip: 'Off (the default): the kitten cannot break it by jumping on it; it has to push it off so it falls and breaks.' }),
     h('p', { class: 'hint' }, 'Without "kitten hits it" the kitten cannot break it by jumping on it: it has to push it so it falls and breaks. Only items that fall and can be pushed break.'),
     h('hr'),
-    h('h4', {}, 'Outline for physics'),
-    field('Detail', work.detail, (v) => { work.detail = v; retrace(); }, { tip: 'How closely the green outline (the physics body) follows the picture: less is closer but with more points. The slider traces it again and drops manual changes.', kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
+    h('h4', {}, 'Areas for physics'),
+    field('Detail', work.detail, (v) => { work.detail = v; retrace(); }, { tip: 'How closely the outline traced from the picture (area 1) follows it: less is closer but with more points. The slider traces it again and drops manual changes to it; the added areas stay.', kind: 'range', min: 0.5, max: 20, step: 0.5, suffix: ' px' }),
     field('show the physics parts', showPieces, (v) => { showPieces = v; }, { kind: 'check' }),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', onclick: addArea }, icon('plus'), 'Area'),
+      removeAreaBtn),
+    h('p', { class: 'hint' }, 'One item can have more areas: say the seat of a sofa and the top of its back, so the kitten can stand on both. Areas are the same item: same kind, weight and the rest.'),
     info, warn,
     h('div', { class: 'actions' },
       isNew ? null : h('button', { type: 'button', class: 'danger', onclick: () => { if (deleteItem(item)) close(); } }, 'Delete'),
@@ -5938,6 +5946,37 @@ function openItemEditor(item, isNew = false) {
       h('h3', {}, item.name)),
     h('div', { class: 'dialog' }, view2, form));
 
+  /** The item as a little box with a checkbox on each side: the ticked sides stop the kitten. */
+  function sidesBox() {
+    const box = h('div', { class: 'sides' }, h('span', { class: 'sides-face' }, 'item'));
+    const show = () => { for (const side of SIDES) box.classList.toggle('on-' + side, stopsOf(work).includes(side)); };
+    for (const side of SIDES) {
+      const cb = h('input', { type: 'checkbox', title: side });
+      cb.checked = stopsOf(work).includes(side);
+      cb.addEventListener('change', () => {
+        const on = SIDES.filter((s) => (s === side ? cb.checked : stopsOf(work).includes(s)));
+        if (on.length === SIDES.length) delete work.stops; else work.stops = on;
+        show();
+      });
+      box.append(h('label', { class: 'sides-' + side, title: side }, cb));
+    }
+    show();
+    return h('div', { class: 'field' }, h('span', {}, 'Stops the kitten'), box);
+  }
+  function addArea() {
+    // a flat box near the top of the picture, to drag where it is needed
+    const x0 = round(work.w * 0.3);
+    const x1 = round(work.w * 0.7);
+    const y0 = round(work.h * 0.05);
+    const y1 = round(work.h * 0.15);
+    (work.areas ||= []).push([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+    cur = work.areas.length;
+  }
+  function removeArea() {
+    if (cur < 1) return;
+    work.areas.splice(cur - 1, 1);
+    cur = 0;
+  }
   async function retrace() {
     const { alpha, w, h: hh } = await alphaOf(work.image);
     work.outline = outlineFromAlpha(alpha, w, hh, work.detail);
@@ -5945,6 +5984,7 @@ function openItemEditor(item, isNew = false) {
   function save() {
     if (!work.image) { flash('Pick a picture for the item first', true); return; }
     if (work.body !== 'hang') for (const key of ['nail', 'grip', 'swing']) { delete work[key]; delete item[key]; }
+    if (!work.areas?.length) { delete work.areas; delete item.areas; }
     Object.assign(item, work);
     if (isNew) { library.items.push(item); isNew = false; sel = { kind: 'item', id: item.id }; }
     saveLibrary();
@@ -5981,7 +6021,17 @@ function openItemEditor(item, isNew = false) {
     const { z, ox, oy } = fitT();
     return { x: (e.clientX - r.left - ox) / z, y: (e.clientY - r.top - oy) / z, z };
   };
-  const near = (pt) => work.outline.findIndex(([x, y]) => Math.hypot(x - pt.x, y - pt.y) < 8 / pt.z);
+  /** The point under the mouse: in the area being edited first, then in the others. */
+  const near = (pt) => {
+    const all = areas();
+    for (const a of [cur, ...all.keys()]) {
+      const i = all[a].findIndex(([x, y]) => Math.hypot(x - pt.x, y - pt.y) < 8 / pt.z);
+      if (i >= 0) return { a, i };
+    }
+    return null;
+  };
+  /** The area under the mouse (the last one drawn on top first). */
+  const areaAt = (pt) => { const all = areas(); for (let a = all.length - 1; a >= 0; a--) if (pointInPolygon(pt.x, pt.y, all[a])) return a; return -1; };
   c2.addEventListener('pointerdown', (e) => {
     const pt = toImg(e);
     if (work.body === 'hang' && e.button === 0 && work.nail && Math.hypot(work.nail[0] - pt.x, work.nail[1] - pt.y) < 10 / pt.z) {
@@ -5989,33 +6039,39 @@ function openItemEditor(item, isNew = false) {
       c2.setPointerCapture(e.pointerId);
       return;
     }
-    const i = near(pt);
-    if (i < 0 || e.button !== 0) return;
-    if (e.altKey) { if (work.outline.length > 3) work.outline.splice(i, 1); return; }
-    dragPoint = { i };
+    if (e.button !== 0) return;
+    const hit = near(pt);
+    if (!hit) { const a = areaAt(pt); if (a >= 0) cur = a; return; }
+    cur = hit.a;
+    const poly = areas()[hit.a];
+    if (e.altKey) { if (poly.length > 3) poly.splice(hit.i, 1); return; }
+    dragPoint = hit;
     c2.setPointerCapture(e.pointerId);
   });
   c2.addEventListener('pointermove', (e) => {
     if (!dragPoint) return;
     const pt = toImg(e);
     const q = [round(clamp(pt.x, 0, work.w)), round(clamp(pt.y, 0, work.h))];
-    if (dragPoint.nail) work.nail = q; else work.outline[dragPoint.i] = q;
+    if (dragPoint.nail) work.nail = q; else areas()[dragPoint.a][dragPoint.i] = q;
   });
   c2.addEventListener('pointerup', () => { dragPoint = null; });
   c2.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    const i = near(toImg(e));
-    if (i >= 0 && work.outline.length > 3) work.outline.splice(i, 1);
+    const hit = near(toImg(e));
+    const poly = hit && areas()[hit.a];
+    if (poly && poly.length > 3) poly.splice(hit.i, 1);
   });
   c2.addEventListener('dblclick', (e) => {
     const pt = toImg(e);
-    let best = -1;
+    let best = null;
     let bestD = 10 / pt.z;
-    for (let i = 0; i < work.outline.length; i++) {
-      const { d } = distToSegment(pt.x, pt.y, work.outline[i], work.outline[(i + 1) % work.outline.length]);
-      if (d < bestD) { bestD = d; best = i; }
-    }
-    if (best >= 0) work.outline.splice(best + 1, 0, [round(pt.x), round(pt.y)]);
+    areas().forEach((poly, a) => {
+      for (let i = 0; i < poly.length; i++) {
+        const { d } = distToSegment(pt.x, pt.y, poly[i], poly[(i + 1) % poly.length]);
+        if (d < bestD) { bestD = d; best = { a, i }; }
+      }
+    });
+    if (best) { cur = best.a; areas()[best.a].splice(best.i + 1, 0, [round(pt.x), round(pt.y)]); }
   });
 
   let raf = 0;
@@ -6038,10 +6094,12 @@ function openItemEditor(item, isNew = false) {
     const im = img(work.image);
     if (im) g.drawImage(im, ox, oy, work.w * z, work.h * z);
     const P = ([x, y]) => [ox + x * z, oy + y * z];
-    const crosses = work.outline.length >= 3 && selfIntersects(work.outline);
-    if (showPieces && !crosses) {
+    const all = areas();
+    if (cur >= all.length) cur = 0;
+    const crosses = all.map((poly) => poly.length >= 3 && selfIntersects(poly));
+    if (showPieces) {
       const colors = ['#ff6b6b', '#ffd23f', '#4f9dff', '#c77dff', '#19c37d', '#ff9f43'];
-      convexPieces(work.outline).forEach((piece, n) => {
+      all.filter((_, a) => !crosses[a]).flatMap((poly) => convexPieces(poly)).forEach((piece, n) => {
         g.beginPath();
         piece.forEach((q, i) => { const [x, y] = P(q); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
         g.closePath();
@@ -6052,22 +6110,31 @@ function openItemEditor(item, isNew = false) {
         g.stroke();
       });
     }
-    g.beginPath();
-    work.outline.forEach((q, i) => { const [x, y] = P(q); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-    g.closePath();
-    g.strokeStyle = crosses ? '#ff6b6b' : '#19c37d';
-    g.lineWidth = 2;
-    g.stroke();
-    for (const q of work.outline) {
-      const [x, y] = P(q);
-      g.fillStyle = '#fff';
-      g.strokeStyle = '#111';
-      g.fillRect(x - 3.5, y - 3.5, 7, 7);
-      g.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    // the other areas thin, the one being edited thick with its points on top
+    for (const a of [...[...all.keys()].filter((a) => a !== cur), cur]) {
+      const poly = all[a];
+      g.beginPath();
+      poly.forEach((q, i) => { const [x, y] = P(q); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.closePath();
+      g.strokeStyle = crosses[a] ? '#ff6b6b' : '#19c37d';
+      g.lineWidth = a === cur ? 2.5 : 1.2;
+      g.setLineDash(a === cur ? [] : [5, 4]);
+      g.stroke();
+      g.setLineDash([]);
+      const r = a === cur ? 3.5 : 2;
+      for (const q of poly) {
+        const [x, y] = P(q);
+        g.fillStyle = '#fff';
+        g.strokeStyle = '#111';
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+        g.strokeRect(x - r, y - r, r * 2, r * 2);
+      }
     }
     if (work.body === 'hang' && work.nail) { const [x, y] = P(work.nail); drawNail(x, y, 8, g); }
-    info.textContent = `${work.outline.length} points · ${crosses ? '—' : convexPieces(work.outline).length} physics parts`;
-    warn.textContent = crosses ? 'The outline crosses itself: fix the points or trace it again.' : '';
+    const parts = all.reduce((n, poly, a) => n + (crosses[a] ? 0 : convexPieces(poly).length), 0);
+    info.textContent = `Area ${cur + 1} of ${all.length}${cur ? '' : ' (traced)'}: ${all[cur].length} points · ${parts} physics parts in all`;
+    warn.textContent = crosses.some(Boolean) ? 'An area crosses itself: fix its points (area 1: or trace it again).' : '';
+    removeAreaBtn.disabled = cur < 1;
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

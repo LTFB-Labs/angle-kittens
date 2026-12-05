@@ -94,5 +94,9 @@
  ],
  "breakable": false,
  "kittenBreaks": false,
- "passBelow": true
+ "stops": [
+  "top",
+  "left",
+  "right"
+ ]
 }

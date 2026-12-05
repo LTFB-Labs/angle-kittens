@@ -1,0 +1,298 @@
+{
+ "id": "koridor",
+ "name": "Коридор",
+ "description": "Дълъг коридор: от вратата по мебелите до котешкото легло.",
+ "w": 2000,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-stucco",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 300,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-02",
+   "x": 140,
+   "y": 318.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p2",
+   "item": "room-item-31",
+   "x": 300,
+   "y": 476.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p3",
+   "item": "room-item-96",
+   "x": 470,
+   "y": 217.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p4",
+   "item": "hanging-keys",
+   "x": 560,
+   "y": 238.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-18",
+   "x": 445,
+   "y": 418.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p6",
+   "item": "room-item-19",
+   "x": 470,
+   "y": 444.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p7",
+   "item": "room-item-84",
+   "x": 620,
+   "y": 442.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p8",
+   "item": "slippers",
+   "x": 740,
+   "y": 463.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p9",
+   "item": "room-item-43",
+   "x": 900,
+   "y": 401.8,
+   "angle": 0,
+   "scale": 0.9,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p10",
+   "item": "mirror",
+   "x": 900,
+   "y": 148.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p11",
+   "item": "vase",
+   "x": 830,
+   "y": 300.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p12",
+   "item": "room-item-03",
+   "x": 1690,
+   "y": 299.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p13",
+   "item": "wall-light",
+   "x": 1270,
+   "y": 112.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p14",
+   "item": "room-item-83",
+   "x": 1130,
+   "y": 368.7,
+   "angle": 0,
+   "scale": 0.9,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p15",
+   "item": "calendar",
+   "x": 1270,
+   "y": 190.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p16",
+   "item": "room-item-42",
+   "x": 1420,
+   "y": 342.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p17",
+   "item": "room-item-32",
+   "x": 1870,
+   "y": 444.1,
+   "angle": 0,
+   "scale": 1.6,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p18",
+   "item": "jingle-bell",
+   "x": 1020,
+   "y": 232.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "bonus": true
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     2000,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1960,
+   "y": 483,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [],
+ "tasks": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "act",
+   "who": "kitty-helper",
+   "state": "say",
+   "args": {
+    "text": "Леглото е в края на коридора! Мини по пейката, скрина, етажерката и гардероба."
+   },
+   "wait": true,
+   "next": null
+  }
+ },
+ "goals": [
+  "p7",
+  "p9",
+  "p14",
+  "p16",
+  "p17"
+ ]
+}

@@ -1,0 +1,357 @@
+{
+ "id": "kuhnya",
+ "name": "Кухня",
+ "description": "Ъгли до стола, масата и плота, после бутни чайника.",
+ "w": 1600,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-beige",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 140,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-04",
+   "x": 790,
+   "y": 191.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p2",
+   "item": "pendant-brass",
+   "x": 560,
+   "y": 136.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p3",
+   "item": "calendar",
+   "x": 1260,
+   "y": 175.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p4",
+   "item": "room-item-82",
+   "x": 400,
+   "y": 411.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-81",
+   "x": 580,
+   "y": 412.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6",
+   "item": "room-item-82",
+   "x": 760,
+   "y": 411.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p7",
+   "item": "room-item-90",
+   "x": 600,
+   "y": 327.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p8",
+   "item": "room-item-78",
+   "x": 1040,
+   "y": 406.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p9",
+   "item": "room-item-79",
+   "x": 1000,
+   "y": 299.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p10",
+   "item": "room-item-86",
+   "x": 1120,
+   "y": 309.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "p11",
+   "item": "room-item-05",
+   "x": 1040,
+   "y": 190.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p12",
+   "item": "room-item-89",
+   "x": 1000,
+   "y": 146.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p13",
+   "item": "room-item-88",
+   "x": 1060,
+   "y": 153.9,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p14",
+   "item": "room-item-77",
+   "x": 1260,
+   "y": 402.9,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p15",
+   "item": "room-item-76",
+   "x": 1460,
+   "y": 352.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p16",
+   "item": "food-bowl",
+   "x": 250,
+   "y": 469.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1600,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1460,
+   "y": 222,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-stola",
+   "x": 385,
+   "y": 346
+  },
+  {
+   "id": "na-masata",
+   "x": 540,
+   "y": 345
+  },
+  {
+   "id": "na-plota",
+   "x": 960,
+   "y": 333
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Мяу! Скочи на стола. Ъгъл между 50° и 70°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 50,
+    "max": 70
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво, на стола си!",
+    "place": "na-stola"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Трябва ъгъл между 50° и 70°."
+   }
+  },
+  {
+   "id": "t2",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Сега на масата: ъгъл между 20° и 80°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 20,
+    "max": 80
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Точно, на масата!",
+    "place": "na-masata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Трябва ъгъл между 20° и 80°."
+   }
+  },
+  {
+   "id": "t3",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "И на плота! Ъгъл между 30° и 50°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 30,
+    "max": 50
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Супер, на плота си!",
+    "place": "na-plota"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Между 30° и 50°."
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Виж чайника на плота. Бутни го долу!"
+    },
+    "wait": true,
+    "next": null
+   }
+  }
+ }
+}

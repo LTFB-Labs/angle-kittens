@@ -9,11 +9,24 @@ const KITTEN_R = 28;                    // the kitten's body radius in scene pix
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rad = (deg) => (deg * Math.PI) / 180;
 
-/** Pieces are cut once per outline and remembered. */
+export const SIDES = ['top', 'bottom', 'left', 'right'];
+/** The sides of an item that stop the kitten (`item.stops`; all four when not set). Through the others it passes in front. */
+export const stopsOf = (item) => item.stops || SIDES;
+/** The side of a thing a surface normal (pointing out of it, y down) is on: landing on top counts first. */
+const sideOf = (n) => (n.y < -0.5 ? 'top' : n.y > 0.3 ? 'bottom' : n.x < 0 ? 'left' : 'right');
+/** Does this side of a body (its user data) stop the kitten? */
+const stops = (ud, side) => !ud?.stops || ud.stops.includes(side);
+
+/** An item's physics areas: the outline traced from the picture, then the areas added by hand (`item.areas`). */
+export function areasOf(item) {
+  return [item.outline || [], ...(item.areas || [])];
+}
+
+/** Pieces of all the areas, cut once per item shape and remembered. */
 const pieceCache = new Map();
 export function piecesOf(item) {
-  const key = JSON.stringify(item.outline);
-  if (!pieceCache.has(key)) pieceCache.set(key, convexPieces(item.outline || []));
+  const key = JSON.stringify(areasOf(item));
+  if (!pieceCache.has(key)) pieceCache.set(key, areasOf(item).flatMap((a) => convexPieces(a)));
   return pieceCache.get(key);
 }
 
@@ -138,7 +151,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     } else {
       for (const piece of convexPieces(pts)) body.createFixture(new pl.Polygon(piece.map(([x, y]) => ({ x: x / PPM, y: y / PPM }))), opt);
     }
-    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'shape' : 'ground'), passBelow: !closed && s.passBelow !== false });
+    body.setUserData({ kind: 'solid', id: s.id, target: s.target ? 'touch' : null, name: s.name || (closed ? 'shape' : 'ground'), stops: closed || s.passBelow === false ? SIDES : ['top', 'left', 'right'] });
   }
   for (const placed of scene.placed) {
     const item = items.get(placed.item);
@@ -171,7 +184,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
     const breakable = dynamic && !!item.breakable;
     body.setUserData(bonus
       ? { kind: 'bonus', id: placed.id, name: item.name }
-      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: !!item.kittenBreaks, passBelow: !!item.passBelow });
+      : { kind: 'thing', id: placed.id, target: targetKind(placed.target), name: item.name, breakable, strength: item.strength ?? 6, kittenBreaks: !!item.kittenBreaks, stops: stopsOf(item) });
     let nail = null;
     if (hang) {
       // the nail: the point of the picture (its pixels) where it is held, in the scene
@@ -735,18 +748,20 @@ export function createKitten(pl, world, scene, player = null) {
     k.passive = on;
   };
 
-  // "jump through from below": a ground line (on by default) or a thing that asks for it lets the kitten through
-  // when it comes from underneath, so it can jump up onto it; while they overlap the contact stays off, and once
-  // the kitten is above, it stands on it like on any ground
+  // sides the kitten passes through: a ground line lets it through from below (unless told not to), a thing through
+  // the sides it does not stop (item.stops), so it can jump up onto a shelf or past the edge of a box; while they
+  // overlap the contact stays off, and once the kitten comes onto a side that stops it, it stands there like on any ground
   const passing = new Set();
   world.on('begin-contact', (c) => {
     const a = c.getFixtureA().getBody();
     const b = c.getFixtureB().getBody();
     if (a !== body && b !== body) return;
-    if (!(a === body ? b : a).getUserData()?.passBelow) return;
-    const wm = c.getWorldManifold(null);
-    const ny = a === body ? wm?.normal.y : -wm?.normal.y;   // from the kitten towards the other: up (< 0) is from below
-    if (ny < -0.3) passing.add(c);
+    const ud = (a === body ? b : a).getUserData();
+    if (!ud?.stops || ud.stops.length === SIDES.length) return;
+    const n = c.getWorldManifold(null)?.normal;            // from A to B
+    if (!n) return;
+    const out = a === body ? { x: -n.x, y: -n.y } : n;      // out of the other thing, towards the kitten
+    if (!stops(ud, sideOf(out))) passing.add(c);
   });
   world.on('pre-solve', (c) => { if (passing.has(c)) c.setEnabled(false); });
   world.on('end-contact', (c) => { passing.delete(c); });
@@ -996,13 +1011,13 @@ export function predictLanding(sim, k) {
     // a wall in front: no more going sideways
     if (v.x) {
       const side = Math.sign(v.x) * R;
-      const w = cast({ x: pos.x + side, y: pos.y }, { x: nx + side, y: pos.y }, (n, ud) => Math.abs(n.x) > 0.5 && !ud.passBelow);
+      const w = cast({ x: pos.x + side, y: pos.y }, { x: nx + side, y: pos.y }, (n, ud) => Math.abs(n.x) > 0.5 && stops(ud, n.x < 0 ? 'left' : 'right'));
       if (w) v.x = 0;
     }
     if (v.y > 0) {
       let best = null;
       for (const [ox, oy] of feet) {
-        const hit = cast({ x: pos.x + ox, y: pos.y + oy }, { x: (v.x ? nx : pos.x) + ox, y: ny + oy }, (n) => n.y < -0.3);
+        const hit = cast({ x: pos.x + ox, y: pos.y + oy }, { x: (v.x ? nx : pos.x) + ox, y: ny + oy }, (n, ud) => n.y < -0.3 && stops(ud, 'top'));
         if (hit && (!best || hit.fraction < best.fraction)) best = { ...hit, ox };
       }
       if (best) {
@@ -1010,7 +1025,7 @@ export function predictLanding(sim, k) {
       }
     } else if (v.y < 0) {
       // a ceiling stops it going up (things it jumps through from below do not)
-      const top = cast({ x: pos.x, y: pos.y - R }, { x: pos.x, y: ny - R }, (n, ud) => n.y > 0.5 && !ud.passBelow);
+      const top = cast({ x: pos.x, y: pos.y - R }, { x: pos.x, y: ny - R }, (n, ud) => n.y > 0.5 && stops(ud, 'bottom'));
       if (top) v.y = 0;
     }
     if (v.x) pos.x = nx;

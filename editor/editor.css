@@ -313,6 +313,19 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .radio { display: flex; flex-direction: column; gap: 6px; }
 .radio label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+/* the item's sides that stop the kitten: a box whose ticked sides are solid green lines, the others dashed */
+.sides { display: grid; grid-template-columns: 28px 76px 28px; grid-template-rows: 28px 48px 28px; place-items: center; width: max-content; }
+.sides-face { grid-area: 2 / 2; width: 100%; height: 100%; display: grid; place-items: center; box-sizing: border-box; border: 3px dashed #c3c7d6; background: var(--soft); font-size: 11px; color: var(--muted); }
+.sides.on-top .sides-face { border-top: 3px solid var(--solid); }
+.sides.on-bottom .sides-face { border-bottom: 3px solid var(--solid); }
+.sides.on-left .sides-face { border-left: 3px solid var(--solid); }
+.sides.on-right .sides-face { border-right: 3px solid var(--solid); }
+.sides-top { grid-area: 1 / 2; } .sides-bottom { grid-area: 3 / 2; } .sides-left { grid-area: 2 / 1; } .sides-right { grid-area: 2 / 3; }
+.sides label { cursor: pointer; display: grid; place-items: center; }
+.sides input[type=checkbox]:not([hidden]) { width: 18px; height: 18px; border-radius: 5px; background: #fff; border: 2px solid #c3c7d6; }
+.sides input[type=checkbox]:not([hidden])::after { display: none; }
+.sides input[type=checkbox]:checked:not([hidden]) { background: var(--solid); border-color: var(--solid); }
+.sides input[type=checkbox]:checked:not([hidden])::before { content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
 .checks { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
 .checks.two { grid-template-columns: 1fr 1fr; column-gap: 24px; margin: 4px 0 0; }
 .field > .checks { margin-bottom: 0; }

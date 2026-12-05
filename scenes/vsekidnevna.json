@@ -1,0 +1,284 @@
+{
+ "id": "vsekidnevna",
+ "name": "Всекидневна",
+ "description": "Скачай по мебелите до върха на етажерката.",
+ "w": 1800,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-green",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 110,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "floor-lamp",
+   "x": 40,
+   "y": 396.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p2",
+   "item": "room-item-04",
+   "x": 330,
+   "y": 201.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p3",
+   "item": "curtains",
+   "x": 330,
+   "y": 210.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p4",
+   "item": "room-item-39",
+   "x": 830,
+   "y": 436.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-11",
+   "x": 1120,
+   "y": 172.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p6",
+   "item": "mirror",
+   "x": 1450,
+   "y": 158.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p7",
+   "item": "kitten-portrait",
+   "x": 1680,
+   "y": 94.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p8",
+   "item": "room-item-49",
+   "x": 330,
+   "y": 448.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p9",
+   "item": "armchair",
+   "x": 560,
+   "y": 375.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p10",
+   "item": "table",
+   "x": 830,
+   "y": 424.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p11",
+   "item": "book-stack",
+   "x": 800,
+   "y": 346.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p12",
+   "item": "fruit-basket",
+   "x": 870,
+   "y": 342.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false
+  },
+  {
+   "id": "p13",
+   "item": "sofa-blue",
+   "x": 1120,
+   "y": 377.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p14",
+   "item": "room-item-34",
+   "x": 1450,
+   "y": 362.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p15",
+   "item": "figurine",
+   "x": 1530,
+   "y": 224.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p16",
+   "item": "room-item-01",
+   "x": 1690,
+   "y": 319.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p17",
+   "item": "toy-mouse",
+   "x": 1290,
+   "y": 203.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "bonus": true
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1800,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 990,
+   "y": 483,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [],
+ "tasks": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "act",
+   "who": "kitty-helper",
+   "state": "say",
+   "args": {
+    "text": "Добре дошла във всекидневната! Скочи на креслото, после на дивана, на камината и най-горе на етажерката."
+   },
+   "wait": true,
+   "next": null
+  }
+ },
+ "goals": [
+  "p9",
+  "p13",
+  "p14",
+  "p16"
+ ]
+}
