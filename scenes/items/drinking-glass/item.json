@@ -70,5 +70,6 @@
  ],
  "breakable": true,
  "strength": 4,
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "sound": "glass"
 }

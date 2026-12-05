@@ -98,5 +98,6 @@
  ],
  "breakable": true,
  "strength": 5,
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "sound": "ceramic"
 }

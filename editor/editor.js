@@ -9,7 +9,7 @@ import { ICONS } from './vendor/icons.js';
 import { SAY, NARRATOR, NEAR_R, newFlow, hasDone, sayTime, createRunner } from './flow.js';
 import { GUIDE, TOUR } from './help.js';
 import { INPUTS, CONDS, angleRange, solveJump, createTaskRunner } from './tasks.js';
-import { sfx, startMusic, stopMusic, isMuted, setMuted } from './audio.js';
+import { sfx, startMusic, stopMusic, isMuted, setMuted, SOUNDS } from './audio.js';
 
 const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js); its width follows the device below
 /** The devices the camera can be: always 540 high, as wide as the device's screen on its side is in proportion.
@@ -730,7 +730,7 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 
 /** The editor's version, major.minor.fix: a fix is the next fix (2.1.1), a new feature the next minor (2.2.0), a big change
  * the next major (3.0.0); each one kept is in the README ("Версии") and is the git tag angle-kittens-editor-v<version>. */
-const EDITOR_VERSION = '2.3.0';
+const EDITOR_VERSION = '2.4.0';
 function renderMenu() {
   const entry = (iconName, text, fn, { key = '', cls = '' } = {}) => h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => { openMenu(false); fn(); } }, icon(iconName), text, key ? h('span', { class: 'key' }, key) : null);
   menu.innerHTML = '';
@@ -3677,7 +3677,7 @@ function finishLevel() {
 function failLevel() {
   if (!sim || sim.done) return;
   sim.done = true;
-  setTimeout(() => { if (!sim?.done) return; sfx('lost'); $('[data-fail]').hidden = false; }, 900);
+  setTimeout(() => { if (!sim?.done) return; sfx('fail'); $('[data-fail]').hidden = false; }, 900);
 }
 // "the kitten comes near": the zones the flow waits for now, and which of them the kitten is in
 let nearInside = new Set();
@@ -3764,7 +3764,7 @@ function startPlay() {
   mode = 'play';
   $('[data-app]').classList.add('playing');
   renderSoundButton();
-  startMusic();
+  startMusic(scene.id);
   setPlayButton(true);
   help.textContent = 'Playing: drag the paw along the arc on the left (big angles at the top, small at the bottom) and let go: the kitten jumps. Clicking the kitten pets it. P or Esc stops.';
 }
@@ -4037,7 +4037,7 @@ function playPointerMove(e) {
   const pt = stagePoint(e);
   if (aim) {
     const a = angleAt(pt.sx, pt.sy);
-    if (Math.floor(a / 5) !== Math.floor(aim.angle / 5)) sfx('tick');   // a soft click every 5°
+    if (Math.floor(a / 5) !== Math.floor(aim.angle / 5)) sfx('tick', a / 180);   // a soft click every 5°, higher up the arc sounds higher
     aim = { angle: a };
     return;
   }
@@ -4137,8 +4137,9 @@ function stepPlay(dt) {
   stepFlow(dt, events);
   stepTasks();
   for (const ev of events) {
-    if (ev.type === 'land') { puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6)); sfx('land', ev.impact / 8); }
-    if (ev.type === 'jump') { puff(ev.x, ev.y, 4, 0.7); sfx('jump'); }
+    if (ev.type === 'land') { puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6)); sfx('land', ev.impact / 8, ev.onKind === 'cloth' ? 'soft' : soundOf(ev.on)); }
+    if (ev.type === 'jump') { puff(ev.x, ev.y, 4, 0.7); sfx('jump', (ev.power - 5) / 12); }
+    if (ev.type === 'knock') sfx('knock', ev.power / 7, soundOf(ev.id));
     if (ev.type === 'success') {
       sfx('star');
       burst('heart', ev.x, ev.y, 6);
@@ -4148,7 +4149,7 @@ function stepPlay(dt) {
       if (!hasDone(scene.flow) && sim.stars.need && k.won.size >= sim.stars.need) finishLevel();
     }
     if (ev.type === 'pet') { burst('heart', ev.x, ev.y, 4); sfx('pet'); }
-    if (ev.type === 'break') { puff(ev.x, ev.y, 10, 1.3); sfx(breaksLikeGlass(ev.id) ? 'glass' : 'break', 0.8); }
+    if (ev.type === 'break') { puff(ev.x, ev.y, 10, 1.3); sfx('break', 0.8, soundOf(ev.id)); }
     if (ev.type === 'fall') { puff(ev.x, ev.y, 4, 0.6); sfx('fall'); }
     if (ev.type === 'lost') { renderStars(); sfx('lost'); }
     if (ev.type === 'bonus') { burst('star', ev.x, ev.y + 20, 8); puff(ev.x, ev.y, 6, 0.8); renderStars(); sfx('bonus'); }
@@ -4169,9 +4170,9 @@ function stepPlay(dt) {
   if (k.idleT > 12 && Math.random() < dt * 1.1) bits.push({ kind: 'z', x: p.x + 14 * k.face, y: p.y - 16, vx: 9 * k.face, vy: -20, life: 1.8, age: 0, size: 11 });
 }
 /** Glass, jars and bottles ring when they break; wood and clay knock. */
-function breaksLikeGlass(id) {
-  const name = itemOf(scene.placed.find((p) => p.id === id) || {})?.name || '';
-  return /чаш|бутил|буркан|ваз|стък|кана|картин/i.test(name);
+/** What the placed thing with this id sounds like (its item's "Sounds like"); the floor and the lines are wood. */
+function soundOf(id) {
+  return itemOf(scene.placed.find((p) => p.id === id) || {})?.sound || 'wood';
 }
 function puff(x, y, n, power) {
   for (let i = 0; i < n; i++) {
@@ -5918,6 +5919,7 @@ function openItemEditor(item, isNew = false) {
     field('Weight (density)', work.density, (v) => { work.density = v; }, { tip: 'How heavy it is for its size: a heavy one is hard to push and turn, a light one easy.', kind: 'range', min: 0.1, max: 5, step: 0.1 }),
     sidesBox(),
     h('p', { class: 'hint' }, 'A ticked side stops the kitten; through an unticked one it passes in front of the item. Only the top: a shelf or a box it lands on from any way, without hitting the edge. Top and the sides: a table it jumps onto from below. Only for the kitten: other items always bump.'),
+    field('Sounds like', work.sound || 'wood', (v) => { if (v === 'wood') delete work.sound; else work.sound = v; }, { kind: 'select', options: SOUNDS, tip: 'The sound when the kitten lands on it, when it is knocked and when it breaks.' }),
     h('hr'),
     h('h4', {}, 'Breaking'),
     field('Just background', !!work.decor, (v) => { work.decor = v; }, { kind: 'check', tip: 'Only a picture for looks (a rug, a picture on the wall): nothing touches it, it does not fall and is not a goal. Each copy in a scene can still be made interactive.' }),
@@ -5985,6 +5987,7 @@ function openItemEditor(item, isNew = false) {
     if (!work.image) { flash('Pick a picture for the item first', true); return; }
     if (work.body !== 'hang') for (const key of ['nail', 'grip', 'swing']) { delete work[key]; delete item[key]; }
     if (!work.areas?.length) { delete work.areas; delete item.areas; }
+    for (const key of ['stops', 'sound']) if (!(key in work)) delete item[key];   // back to the usual: not kept from before
     Object.assign(item, work);
     if (isNew) { library.items.push(item); isNew = false; sel = { kind: 'item', id: item.id }; }
     saveLibrary();

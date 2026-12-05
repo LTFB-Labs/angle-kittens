@@ -133,5 +133,6 @@
   ]
  ],
  "breakable": false,
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "sound": "metal"
 }

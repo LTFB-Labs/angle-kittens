@@ -62,5 +62,6 @@
  ],
  "breakable": false,
  "decor": true,
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "sound": "soft"
 }

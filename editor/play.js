@@ -217,6 +217,7 @@ export function buildWorld(pl, scene, library, { kitten = true, breaking = kitte
   if (breaking) steps.push(addNails(sim, scene));
   if (cat) steps.push(addBonuses(sim));
   if (cat) addTouches(sim);
+  if (cat) steps.push(addKnocks(sim));
   if (cat && cloths.length) steps.push(addClothGrab(pl, sim));
   if (cloths.some((c) => c.drape)) steps.push(addDrapes(sim));
   sim.update = (dt) => { for (const step of steps) step(dt); };
@@ -588,6 +589,27 @@ function addTouches(sim) {
     kitten.events.push({ type: 'touch', x: p.x * PPM, y: p.y * PPM, id: d.id });
   });
 }
+/** A thing that can move is hit (by the kitten, the floor, another thing): a "knock" event with how hard (the
+ * change of its speed, m/s), for the sound. Not more often than a few times a second for one thing. */
+function addKnocks(sim) {
+  const last = new Map();
+  let age = 0;
+  sim.world.on('post-solve', (contact, impulse) => {
+    if (age < 0.3) return;              // the first moment: things find their place
+    let push = 0;
+    for (const v of impulse.normalImpulses) push = Math.max(push, v);
+    for (const b of [contact.getFixtureA().getBody(), contact.getFixtureB().getBody()]) {
+      const ud = b.getUserData();
+      if (ud?.kind !== 'thing' || !b.isDynamic()) continue;
+      const power = push / b.getMass();
+      if (power < 1.2 || age - (last.get(b) ?? -1) < 0.15) continue;
+      last.set(b, age);
+      const p = b.getPosition();
+      sim.kitten?.events.push({ type: 'knock', x: p.x * PPM, y: p.y * PPM, id: ud.id, power });
+    }
+  });
+  return (dt) => { age += dt; };
+}
 /** Bonuses: when the kitten touches one, it is taken (gone from the world) and counted in `kitten.bonus`. */
 function addBonuses(sim) {
   const { world, bodies } = sim;
@@ -875,7 +897,7 @@ export function createKitten(pl, world, scene, player = null) {
       k.settle = 0;
       if (k.jump && k.jump.left) k.jump.landed = true;
       if (impact > 1.5) {
-        k.events.push({ type: 'land', impact, x: p.x * PPM, y: p.y * PPM + R });
+        k.events.push({ type: 'land', impact, x: p.x * PPM, y: p.y * PPM + R, on: k.support?.id, onKind: k.support?.kind });
         k.landT = 0.16;                 // a moment crouched on landing
       }
       if (p.y - k.top > FALL_STUN) setEmote('crash', 0.45);
@@ -924,7 +946,7 @@ export function createKitten(pl, world, scene, player = null) {
     k.idleT = 0;
     k.squash = -0.3;
     k.squashV = 0;
-    k.events.push({ type: 'jump', x: p.x * PPM, y: p.y * PPM + R });
+    k.events.push({ type: 'jump', x: p.x * PPM, y: p.y * PPM + R, power: speed });
     return true;
   };
 
