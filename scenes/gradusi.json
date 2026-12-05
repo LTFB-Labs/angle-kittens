@@ -1,0 +1,160 @@
+{
+ "id": "gradusi",
+ "name": "2. Градуси",
+ "description": "Ъгъл между две числа, после бутни вазата.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-beige",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 380,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-81",
+   "x": 720,
+   "y": 412.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p2",
+   "item": "vase",
+   "x": 790,
+   "y": 323.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "break"
+  },
+  {
+   "id": "p3",
+   "item": "room-item-08",
+   "x": 1250,
+   "y": 409.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4",
+   "item": "room-item-11",
+   "x": 1000,
+   "y": 197.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1250,
+   "y": 340,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-masata",
+   "x": 660,
+   "y": 345
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Скочи на масата! Дай ми ъгъл между 40° и 60°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 40,
+    "max": 60
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво! Хоп на масата.",
+    "place": "na-masata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Ъгълът трябва да е между 40° и 60°."
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Сега бутни вазата от масата! Скочи към нея."
+    },
+    "wait": true,
+    "next": null
+   }
+  }
+ }
+}

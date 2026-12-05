@@ -1,0 +1,118 @@
+{
+ "id": "lampata",
+ "name": "5. Лампата",
+ "description": "Лампата пречи на стръмния скок към шкафа: избери по-полегат.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-shed-interior",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 330,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-80",
+   "x": 520,
+   "y": 427.2,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p2",
+   "item": "room-item-78",
+   "x": 860,
+   "y": 425.4,
+   "angle": 0,
+   "scale": 0.75,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p3",
+   "item": "pendant-green",
+   "x": 660,
+   "y": 197.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1250,
+   "y": 483,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [],
+ "tasks": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "act",
+   "who": "kitty-helper",
+   "state": "say",
+   "args": {
+    "text": "Качи се на количката, после на кухненския шкаф. Внимавай с лампата!"
+   },
+   "wait": true,
+   "next": null
+  }
+ },
+ "goals": [
+  "p1",
+  "p2"
+ ]
+}

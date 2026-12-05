@@ -1,0 +1,143 @@
+{
+ "id": "po-mebelite",
+ "name": "4. По мебелите",
+ "description": "Скачай сам с лапичката: табуретка, сандъче, скрин, рафт.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-attic-whitewashed",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 120,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "stool",
+   "x": 300,
+   "y": 462.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p2",
+   "item": "room-item-44",
+   "x": 560,
+   "y": 423.9,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p3",
+   "item": "room-item-43",
+   "x": 860,
+   "y": 392.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p4",
+   "item": "room-item-05",
+   "x": 1040,
+   "y": 250.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p5",
+   "item": "toy-fish",
+   "x": 700,
+   "y": 235.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "bonus": true
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1400,
+   "y": 483,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [],
+ "tasks": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "act",
+   "who": "kitty-helper",
+   "state": "say",
+   "args": {
+    "text": "Скачай по мебелите поред: табуретката, сандъчето, скрина и рафта. Хвани и рибката!"
+   },
+   "wait": true,
+   "next": null
+  }
+ },
+ "goals": [
+  "p1",
+  "p2",
+  "p3",
+  "p4"
+ ]
+}

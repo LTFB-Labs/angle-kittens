@@ -1,0 +1,238 @@
+{
+ "id": "ostar-prav-tap",
+ "name": "1. Остър, прав, тъп",
+ "description": "Котката казва вида на ъгъла: прав, остър или тъп.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-green",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 300,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-05",
+   "x": 300,
+   "y": 295.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p2",
+   "item": "stool",
+   "x": 620,
+   "y": 462.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3",
+   "item": "room-item-51",
+   "x": 506.0,
+   "y": 412.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4",
+   "item": "table",
+   "x": 1000,
+   "y": 424.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-43",
+   "x": 1220,
+   "y": 392.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6",
+   "item": "room-item-12",
+   "x": 1420,
+   "y": 209.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1220,
+   "y": 306,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-rafta",
+   "x": 300,
+   "y": 273
+  },
+  {
+   "id": "na-masata",
+   "x": 980,
+   "y": 365
+  },
+  {
+   "id": "na-tabouretkata",
+   "x": 620,
+   "y": 441
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Здравей! Скочи право нагоре, на рафта: прав ъгъл, точно 90°."
+   },
+   "cond": {
+    "kind": "right",
+    "tol": 3
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Точно! Правият ъгъл е 90°.",
+    "place": "na-rafta"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не съвсем. Правият ъгъл е точно 90°: лапичката право нагоре."
+   }
+  },
+  {
+   "id": "t2",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Сега напред, на масата: остър ъгъл, по-малък от 90°."
+   },
+   "cond": {
+    "kind": "acute"
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво, това е остър ъгъл!",
+    "place": "na-masata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Острият ъгъл е по-малък от 90°: лапичката напред."
+   }
+  },
+  {
+   "id": "t3",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "И назад, на табуретката: тъп ъгъл, по-голям от 90°."
+   },
+   "cond": {
+    "kind": "obtuse"
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво! Тъпият ъгъл е по-голям от 90°.",
+    "place": "na-tabouretkata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Тъпият ъгъл е по-голям от 90°: лапичката назад."
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Прав, остър и тъп: знаеш и трите!"
+    },
+    "wait": true,
+    "next": {
+     "id": "f2",
+     "type": "done"
+    }
+   }
+  }
+ }
+}

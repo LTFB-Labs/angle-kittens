@@ -1,0 +1,120 @@
+{
+ "name": "Котката-помощник",
+ "description": "Сиамката, която казва на котето какъв ъгъл да даде. Не се управлява.",
+ "size": 59.3,
+ "controllable": false,
+ "jump": 9,
+ "bounce": 0.02,
+ "weight": 1,
+ "states": [
+  {
+   "id": "idle",
+   "name": "stands",
+   "frames": [
+    "siamese-idle-tail-0.png",
+    "siamese-idle-tail-1.png",
+    "siamese-idle-tail-2.png",
+    "siamese-idle-tail-3.png",
+    "siamese-idle-tail-4.png",
+    "siamese-idle-tail-5.png",
+    "siamese-idle-tail-6.png",
+    "siamese-idle-tail-7.png",
+    "siamese-idle-tail-8.png",
+    "siamese-idle-tail-9.png",
+    "siamese-idle-tail-10.png",
+    "siamese-idle-tail-11.png",
+    "siamese-idle-tail-12.png",
+    "siamese-idle-tail-13.png",
+    "siamese-idle-tail-14.png",
+    "siamese-idle-tail-15.png",
+    "siamese-idle-tail-16.png"
+   ],
+   "fps": 12,
+   "loop": true
+  },
+  {
+   "id": "happy",
+   "name": "happy",
+   "frames": [
+    "siamese-idle-blink-0.png",
+    "siamese-idle-blink-1.png",
+    "siamese-idle-blink-2.png",
+    "siamese-idle-blink-3.png",
+    "siamese-idle-blink-4.png",
+    "siamese-idle-blink-5.png",
+    "siamese-idle-blink-6.png"
+   ],
+   "fps": 12,
+   "loop": true
+  },
+  {
+   "id": "sad",
+   "name": "sad",
+   "frames": [
+    "siamese-idle-shake-no-0.png",
+    "siamese-idle-shake-no-1.png",
+    "siamese-idle-shake-no-2.png",
+    "siamese-idle-shake-no-3.png",
+    "siamese-idle-shake-no-4.png",
+    "siamese-idle-shake-no-5.png",
+    "siamese-idle-shake-no-6.png",
+    "siamese-idle-shake-no-7.png",
+    "siamese-idle-shake-no-8.png",
+    "siamese-idle-shake-no-9.png",
+    "siamese-idle-shake-no-10.png",
+    "siamese-idle-shake-no-11.png",
+    "siamese-idle-shake-no-12.png",
+    "siamese-idle-shake-no-13.png",
+    "siamese-idle-shake-no-14.png"
+   ],
+   "fps": 12,
+   "loop": false
+  },
+  {
+   "id": "sleep",
+   "name": "sleeps",
+   "frames": [
+    "siamese-scene-sleep-0.png",
+    "siamese-scene-sleep-1.png",
+    "siamese-scene-sleep-2.png",
+    "siamese-scene-sleep-3.png",
+    "siamese-scene-sleep-4.png",
+    "siamese-scene-sleep-5.png",
+    "siamese-scene-sleep-6.png",
+    "siamese-scene-sleep-7.png",
+    "siamese-scene-sleep-8.png",
+    "siamese-scene-sleep-9.png",
+    "siamese-scene-sleep-10.png",
+    "siamese-scene-sleep-11.png"
+   ],
+   "fps": 12,
+   "loop": false
+  },
+  {
+   "id": "sit",
+   "name": "sits",
+   "frames": [
+    "siamese-scene-sit-loaf-0.png",
+    "siamese-scene-sit-loaf-1.png",
+    "siamese-scene-sit-loaf-2.png",
+    "siamese-scene-sit-loaf-3.png",
+    "siamese-scene-sit-loaf-4.png",
+    "siamese-scene-sit-loaf-5.png",
+    "siamese-scene-sit-loaf-6.png",
+    "siamese-scene-sit-loaf-7.png",
+    "siamese-scene-sit-loaf-8.png",
+    "siamese-scene-sit-loaf-9.png",
+    "siamese-scene-sit-loaf-10.png",
+    "siamese-scene-sit-loaf-11.png",
+    "siamese-scene-sit-loaf-12.png",
+    "siamese-scene-sit-loaf-13.png",
+    "siamese-scene-sit-loaf-14.png",
+    "siamese-scene-sit-loaf-15.png"
+   ],
+   "fps": 12,
+   "loop": false
+  }
+ ],
+ "defaultState": "idle",
+ "talkState": "happy"
+}

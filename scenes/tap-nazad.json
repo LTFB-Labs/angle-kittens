@@ -1,0 +1,181 @@
+{
+ "id": "tap-nazad",
+ "name": "3. Скок назад",
+ "description": "Тъпи ъгли: скачаш назад, наляво.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-stucco",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 1250,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "sofa",
+   "x": 760,
+   "y": 378.3,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p2",
+   "item": "room-item-51",
+   "x": 300,
+   "y": 412.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3",
+   "item": "room-item-41",
+   "x": 1400,
+   "y": 420.7,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1400,
+   "y": 362,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-divana",
+   "x": 820,
+   "y": 378
+  },
+  {
+   "id": "na-etazherkata",
+   "x": 330,
+   "y": 345
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Назад към дивана! Ъгъл между 110° и 130°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 110,
+    "max": 130
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво! Ъгълът е тъп, затова скочи назад.",
+    "place": "na-divana"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Трябва ъгъл между 110° и 130°: лапичката назад."
+   }
+  },
+  {
+   "id": "t2",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Още назад, на етажерката: ъгъл между 120° и 140°."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 120,
+    "max": 140
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Супер! Пак тъп ъгъл.",
+    "place": "na-etazherkata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Между 120° и 140°."
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Тъпите ъгли пращат котето назад. Браво!"
+    },
+    "wait": true,
+    "next": {
+     "id": "f2",
+     "type": "done"
+    }
+   }
+  }
+ }
+}

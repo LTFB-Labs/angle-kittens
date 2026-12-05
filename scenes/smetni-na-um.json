@@ -1,0 +1,221 @@
+{
+ "id": "smetni-na-um",
+ "name": "6. Сметни на ум",
+ "description": "Котката казва малка сметка: отговорът е ъгълът.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-attic-storage",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 180,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "wooden-chest",
+   "x": 430,
+   "y": 453.5,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": true,
+   "target": false
+  },
+  {
+   "id": "p2",
+   "item": "room-item-84",
+   "x": 720,
+   "y": 442.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p3",
+   "item": "room-item-09",
+   "x": 1000,
+   "y": 428.4,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4",
+   "item": "room-item-44",
+   "x": 1320,
+   "y": 423.9,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1320,
+   "y": 368,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-sandachето",
+   "x": 430,
+   "y": 424
+  },
+  {
+   "id": "na-peykata",
+   "x": 720,
+   "y": 404
+  },
+  {
+   "id": "na-shkafcheto",
+   "x": 1000,
+   "y": 377
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Сметни: 90° минус 30°. Дай ми толкова!"
+   },
+   "cond": {
+    "kind": "exact",
+    "value": 60,
+    "tol": 5
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Браво! 90 − 30 = 60.",
+    "place": "na-sandachето"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Колко е 90 минус 30?"
+   }
+  },
+  {
+   "id": "t2",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Сега половината от 100°."
+   },
+   "cond": {
+    "kind": "exact",
+    "value": 50,
+    "tol": 5
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Точно! Половината от 100 е 50.",
+    "place": "na-peykata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Половината от 100 е…?"
+   }
+  },
+  {
+   "id": "t3",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "И 40° плюс 20°."
+   },
+   "cond": {
+    "kind": "exact",
+    "value": 60,
+    "tol": 5
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Супер! 40 + 20 = 60.",
+    "place": "na-shkafcheto"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Не. Колко е 40 плюс 20?"
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Смяташ като истинска котка-учен!"
+    },
+    "wait": true,
+    "next": {
+     "id": "f2",
+     "type": "done"
+    }
+   }
+  }
+ }
+}

@@ -730,7 +730,7 @@ document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.cont
 
 /** The editor's version, major.minor.fix: a fix is the next fix (2.1.1), a new feature the next minor (2.2.0), a big change
  * the next major (3.0.0); each one kept is in the README ("Версии") and is the git tag angle-kittens-editor-v<version>. */
-const EDITOR_VERSION = '2.1.1';
+const EDITOR_VERSION = '2.2.0';
 function renderMenu() {
   const entry = (iconName, text, fn, { key = '', cls = '' } = {}) => h('button', { type: 'button', class: cls, role: 'menuitem', onclick: () => { openMenu(false); fn(); } }, icon(iconName), text, key ? h('span', { class: 'key' }, key) : null);
   menu.innerHTML = '';
