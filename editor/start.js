@@ -147,18 +147,13 @@ export function createGameScreens(host, game) {
     const place = placeWith(places, mapLocation) || places.find((p) => p.levels.some((l) => l.unlocked && !l.stars)) || places[0];
     loadMaps([game.valley[valleyStage(places)], place.image]);
   }
-  /** A place's map, on the level played last or the one to play; at: a level just passed, the view goes on to the next one. */
-  function showPlace(id, at) {
+  /** A place's map. */
+  function showPlace(id) {
     const basics = mapBasics();
     const place = basics.places.find((p) => p.id === id);
     if (!place?.levels.length) { showValley(); return; }
-    const { levels } = place;
-    const next = levels.findIndex((l) => l.unlocked && !l.stars);
-    const from = [at, mapLocation].find((level) => levels.some((l) => l.id === level)) || levels[Math.max(0, next)].id;
-    const on = at && next > 0 && levels[next - 1].id === from;
-    mapLocation = from;
     show(placeMap(el, {
-      ...basics, place, from, selected: on ? levels[next].id : from,
+      ...basics, place,
       onValley: () => showValley(),
       onPlace: (other) => showPlace(other),
       onEnter: async (level, free) => {
@@ -180,7 +175,7 @@ export function createGameScreens(host, game) {
     const after = places.slice(places.indexOf(place) + 1).find((p) => p.levels.length);
     const last = place.levels[place.levels.length - 1];
     if (last.id === level && last.stars && after?.unlocked && !after.levels.some((l) => l.stars)) showValley(after.id);
-    else showPlace(place.id, level);
+    else showPlace(place.id);
   }
   function close() {
     for (const t of timers) clearInterval(t);

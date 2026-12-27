@@ -721,30 +721,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
   position: fixed; inset: 0; display: grid; overflow: hidden; background: #f7e8cd;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-/* the maps: a parchment as wide as the screen (--w), dragged around when it is higher; --t is a unit for what lies over it */
-.gs-map { --t: min(100dvh / 390, 100vw / 844); display: block; padding: 0; background: var(--edge, #fbf3e1); color: #4b3018; font-weight: 700; }
-.gs-valley { --w: max(100vw, 153.8dvh); --h: calc(var(--w) * .65034); }
-.gs-place { --w: max(100vw, 150dvh); --h: calc(var(--w) * .66667); }
+/* the maps: a parchment (--w wide), all of it under the top bar; --t is a unit for what lies over it */
+.gs-map { --t: min(100dvh / 390, 100vw / 844); --top: calc(max(var(--t) * 10, env(safe-area-inset-top)) + var(--t) * 54); --free: calc(100dvh - var(--top) - max(var(--t) * 8, env(safe-area-inset-bottom))); display: block; padding: 0; background: var(--edge, #fbf3e1); color: #4b3018; font-weight: 700; }
+.gs-valley { --w: min(100vw, var(--free) * 1.53765); --h: calc(var(--w) * .65034); }
+.gs-place { --w: min(100vw, var(--free) * 1.5); --h: calc(var(--w) * .66667); }
 .gs-map button { height: auto; color: inherit; font: inherit; font-weight: 800; }
-.gs-map-viewport { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: none; cursor: grab; }
-.gs-map-viewport::-webkit-scrollbar { display: none; }
-.gs-map-viewport:focus { outline: none; }
-.gs-map-viewport.dragging { cursor: grabbing; }
-.gs-map-land { position: relative; width: var(--w); height: var(--h); margin: 0 auto; }
-.gs-place .gs-map-land { margin-top: calc(var(--t) * 46); margin-bottom: calc(var(--t) * 14); animation: gsMapIn .45s cubic-bezier(.2, .8, .3, 1) both; }
+.gs-map-land { position: absolute; left: calc((100% - var(--w)) / 2); top: calc(var(--top) + (var(--free) - var(--h)) / 2); width: var(--w); height: var(--h); }
+.gs-place .gs-map-land { animation: gsMapIn .45s cubic-bezier(.2, .8, .3, 1) both; }
 @keyframes gsMapIn { from { opacity: 0; transform: scale(1.06); } }
 .gs-valley.into .gs-map-land { opacity: 0; transform: scale(1.08); transition: opacity .26s, transform .26s; }
 .gs-map-picture { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.4s ease-in-out; }
 .gs-map-picture.on { opacity: 1; }
 /* the picture's edges go into the parchment around it */
+.gs-valley .gs-map-picture { -webkit-mask: linear-gradient(transparent, #000 12%, #000 90%, transparent), linear-gradient(90deg, transparent, #000 7%, #000 88%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, #000 12%, #000 90%, transparent), linear-gradient(90deg, transparent, #000 7%, #000 88%, transparent); mask-composite: intersect; }
 .gs-place .gs-map-picture { -webkit-mask: linear-gradient(transparent, #000 4%, #000 97%, transparent), linear-gradient(90deg, transparent, #000 1.5%, #000 98.5%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, #000 4%, #000 97%, transparent), linear-gradient(90deg, transparent, #000 1.5%, #000 98.5%, transparent); mask-composite: intersect; }
-/* under the top bar the map goes pale, so the bar is read over it */
-.gs-map::after { content: ''; position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--t) * 84); background: linear-gradient(var(--edge, #fbf3e1) 30%, transparent); opacity: .85; pointer-events: none; }
 .gs-map-trail svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gs-map-trail path { fill: none; }
 /* a level: a shield (map.js draws it); the button is as big as the shield and its stars */
-.gs-map .gs-map-level { position: absolute; z-index: 2; width: calc(var(--w) * .072); height: calc(var(--w) * .08); padding: 0; border: 0; background: none; translate: -50% -46%; cursor: pointer; }
-.gs-map-level svg { position: absolute; left: 50%; top: 46%; width: calc(var(--w) * .1); height: calc(var(--w) * .1); translate: -50% -50%; pointer-events: none; filter: drop-shadow(0 calc(var(--w) * .0025) calc(var(--w) * .002) rgba(40, 22, 10, .55)); }
+.gs-map .gs-map-level { position: absolute; z-index: 2; width: max(calc(var(--t) * 46), calc(var(--w) * .07)); height: max(calc(var(--t) * 48), calc(var(--w) * .075)); padding: 0; border: 0; background: none; translate: -50% -46%; cursor: pointer; }
+.gs-map-level svg { position: absolute; left: 50%; top: 46%; width: max(calc(var(--t) * 66), calc(var(--w) * .1)); height: max(calc(var(--t) * 66), calc(var(--w) * .1)); translate: -50% -50%; pointer-events: none; filter: drop-shadow(0 calc(var(--t) * 2) calc(var(--t) * 1.5) rgba(40, 22, 10, .5)); }
 .gs-map-badge { transition: transform .15s; }
 .gs-map-level:active .gs-map-badge { transform: scale(.94); }
 .gs-map .gs-map-level.locked { cursor: default; }
@@ -753,10 +748,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 .gs-map .gs-map-level.going { animation: gsGoing .5s ease-in-out infinite alternate; }
 @keyframes gsGoing { to { scale: 1.12; } }
 /* the valley's places: their names on small signs; the ones in the mist only with a padlock */
-.gs-map .gs-map-sign { position: absolute; z-index: 2; translate: -50% -50%; display: grid; justify-items: center; gap: 1px; min-height: 44px; padding: calc(var(--t) * 5) calc(var(--t) * 16) calc(var(--t) * 6); border: 2px solid #8a5a2c; border-radius: calc(var(--t) * 14); background: linear-gradient(#fffceb, #f3dba6); color: #4b2916; font-size: calc(var(--t) * 17); line-height: 1.15; white-space: nowrap; box-shadow: 0 calc(var(--t) * 3) calc(var(--t) * 6) rgba(60, 35, 12, .35); cursor: pointer; }
-.gs-map-sign small { font-size: calc(var(--t) * 13); font-weight: 700; }
-.gs-map .gs-map-sign.now { border-color: var(--go3); background: linear-gradient(var(--go1), var(--go2)); color: #fff; font-size: calc(var(--t) * 19); }
-.gs-map .gs-map-sign.shut { border-color: #b9a88c; background: rgba(251, 243, 225, .8); color: #7a6a55; box-shadow: none; font-size: calc(var(--t) * 15); }
+.gs-map .gs-map-sign { position: absolute; z-index: 2; translate: -50% -50%; display: grid; justify-items: center; gap: 1px; min-height: 40px; padding: calc(var(--t) * 3) calc(var(--t) * 11) calc(var(--t) * 4); border: 2px solid #8a5a2c; border-radius: calc(var(--t) * 12); background: linear-gradient(#fffceb, #f3dba6); color: #4b2916; font-size: calc(var(--t) * 14); line-height: 1.15; white-space: nowrap; box-shadow: 0 calc(var(--t) * 3) calc(var(--t) * 6) rgba(60, 35, 12, .35); cursor: pointer; }
+.gs-map-sign small { font-size: calc(var(--t) * 12); font-weight: 700; }
+.gs-map .gs-map-sign.now { border-color: var(--go3); background: linear-gradient(var(--go1), var(--go2)); color: #fff; font-size: calc(var(--t) * 16); }
+.gs-map .gs-map-sign.shut { border-color: #b9a88c; background: rgba(251, 243, 225, .8); color: #7a6a55; box-shadow: none; font-size: calc(var(--t) * 12.5); }
 .gs-map-sign.shut .icon { display: block; width: calc(var(--t) * 16); height: calc(var(--t) * 16); }
 .gs-map .gs-map-sign:active { translate: -50% calc(-50% + 2px); }
 /* the choice at a three-star level */
