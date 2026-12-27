@@ -114,5 +114,6 @@
  "goals": [
   "p1",
   "p2"
- ]
+ ],
+ "evening": true
 }

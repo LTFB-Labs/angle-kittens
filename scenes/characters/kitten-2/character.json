@@ -163,5 +163,6 @@
  ],
  "defaultState": "idle",
  "talkState": null,
- "friction": 0.85
+ "friction": 0.85,
+ "choose": false
 }

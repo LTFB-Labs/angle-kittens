@@ -17,14 +17,14 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--page); color: var(--text); font: 14px/1.45 Inter, system-ui, -apple-system, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
+body { background: var(--page); color: var(--text); font: 14px/1.45 system-ui, -apple-system, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .icon { display: block; flex: none; }
 [data-icon] { display: inline-flex; align-items: center; justify-content: center; }
 
 /* ---------- buttons */
 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 14px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; white-space: nowrap; font-weight: 500; transition: background .12s, border-color .12s; }
-button:hover { background: var(--soft); }
+button:hover:where(:not(.game-screens *, .gs-room-hud *)) { background: var(--soft); }   /* the game's own buttons keep their look */
 button:disabled { opacity: .45; cursor: default; }
 input:disabled { color: var(--muted); cursor: not-allowed; }   /* locked: its (?) says why */
 button.primary, button.accent { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
@@ -200,6 +200,8 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .field.layer .row button { width: 36px; height: 32px; padding: 0; }
 .field.layer .row button:not(.icon-only) { width: auto; padding: 0 12px; }
 /* the order of the levels in the scene settings: a numbered list, a click opens a level */
+.level-places h4 { margin: 10px 0 4px; font-size: 13px; }
+.level-places h4 small { color: var(--muted); font-weight: 500; }
 .level-list { margin: 0 0 12px; padding-left: 24px; display: grid; gap: 2px; color: var(--muted); }
 .level-list button { height: auto; background: none; border: 0; padding: 3px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .level-list button:hover { color: var(--accent); }
@@ -269,7 +271,12 @@ input[type=checkbox]:checked:not([hidden])::after { left: 16px; }
 .tool.hud-pic > img { height: 32px; }
 .stats-stars .st > img, .stats-gem > img { display: block; height: 28px; width: auto; }
 .stats-stars .st.lost > img { opacity: .45; }
-.done-stars > img { height: 46px; width: auto; margin: 0 2px; }
+.done-stars img { display: block; height: 46px; width: auto; margin: 0 2px; }
+/* the stars pop in one after another (the timing is STAR_FIRST and STAR_EACH in editor.js) */
+.done-stars .ds { display: inline-block; animation: ds-pop .5s cubic-bezier(.3, 1.7, .5, 1) both; animation-delay: calc(.25s + var(--i) * .38s); }
+.done-stars .ds:not(.on) { color: #dcdfe8; text-shadow: none; }
+@keyframes ds-pop { from { opacity: 0; transform: scale(.2) rotate(-35deg); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .done-stars .ds { animation: none; } }
 .done-bonus > img { height: 20px; width: auto; vertical-align: -4px; }
 .hud-big { max-width: 260px; max-height: 160px; object-fit: contain; }
 .hud-big[hidden] { display: none; }
@@ -364,7 +371,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 /* ---------- tooltips on the tools (shown at once, with the key) */
 /* a field's tip: what the setting means, as wide as the field, wrapping */
 .field > [data-tip] { cursor: help; }
-.tip-mark { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; background: var(--soft); color: var(--muted); font: 600 10px/1 Inter, system-ui, sans-serif; font-style: normal; vertical-align: 1px; }
+.tip-mark { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; background: var(--soft); color: var(--muted); font: 600 10px/1 system-ui, sans-serif; font-style: normal; vertical-align: 1px; }
 
 /* ---------- the right panel's tabs */
 .tabs { display: flex; gap: 2px; padding: 4px; background: var(--soft); border-radius: 14px; margin-bottom: 16px; flex: none; }
@@ -597,3 +604,330 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0 18px; }
 .control-tile small { color: var(--muted); font-size: 11px; }
 .control-tile.used { border-color: #c9c2ff; background: #f6f4ff; }
 .control-tile.on { border-color: var(--accent); }
+
+/* ---------- the game's own screens (start.js): the start, who plays, the settings. What the child sees: big, round, friendly. */
+.game-only { display: none !important; }
+.app.game.playing .topbar .game-only { display: inline-flex !important; }
+.app.game .done .game-only { display: inline-flex !important; }
+.app.game .done [data-act=stop] { display: none; }
+.done .row > [hidden] { display: none !important; }
+/* the game: the buttons come after the stars (STAR_FIRST + 2 × STAR_EACH + the pop) */
+.app.game .done:not(.fail) .row { animation: ds-in .3s ease both; animation-delay: 1.4s; }
+@keyframes ds-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app.game .done:not(.fail) .row { animation: none; } }
+.app.game .done [data-act=keep], .app.game .done .game-only[hidden], .game-coins[hidden] { display: none !important; }
+.game-coins { padding: 5px 10px; border-radius: 12px; background: #fff3d4; color: #583914; font-weight: 700; }
+/* the game's own colour, for what to press and where to go: from pale to dark */
+:root { --go0: #cfe9e0; --go1: #3a9f88; --go2: #24806c; --go3: #175c4c; }
+/* what is said in the game: a card at the top, with the speaker's face */
+.game-say { position: absolute; z-index: 3; top: calc(max(10px, env(safe-area-inset-top)) + 52px); left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; height: auto; width: max-content; max-width: min(600px, 68vw); padding: 7px 20px 7px 8px; border: 3px solid #e8c79c; border-radius: 26px; background: #fffaf0; color: #3a2a1e; font: 700 18px/1.25 system-ui, sans-serif; text-align: left; white-space: normal; box-shadow: 0 4px 0 #d9ad78; animation: gsSay .3s cubic-bezier(.2, 1.3, .4, 1) both; }
+.game-say:hover { background: #fffaf0; }
+@keyframes gsSay { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
+.game-say-face { flex: none; width: 46px; height: 46px; overflow: hidden; border-radius: 50%; background: #f4e2c4; }
+.game-say-face img { display: block; width: 128%; margin: 5% 0 0 -10%; }
+.game-say.right { border-color: var(--go2); box-shadow: 0 4px 0 var(--go3); }
+.game-say.wrong { border-color: #d98a4a; animation: gsWrong .45s both; }
+@keyframes gsWrong { 20% { transform: translateX(-9px); } 45% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .game-say, .game-say.wrong { animation: none; } }
+.game-screens { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+  background: #cfe4f5 center / cover no-repeat; overflow: auto; font-size: 16px; color: #3a2a1e; -webkit-user-select: none; user-select: none; }
+.game-screens[hidden] { display: none; }
+.game-screens::before { content: ''; position: fixed; inset: 0; background: rgba(255, 246, 232, .35); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.gs-intro { position: fixed; inset: 0; isolation: isolate; overflow: hidden; background: #2c2330; color: #fffaf2; cursor: pointer; }
+.gs-intro-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .7s ease; }
+.gs-intro-art.on { opacity: 1; animation: gsIntroDrift 9s ease-out both; }
+@keyframes gsIntroDrift { from { transform: scale(1.07); } to { transform: none; } }
+/* the words sit on the picture itself: only its lower edge is darker, so they are read on any picture */
+.gs-intro-foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+  padding: 90px max(28px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left)); background: linear-gradient(transparent, rgba(34, 20, 26, .72)); }
+.gs-intro-line { margin: 0; font-size: clamp(24px, 7.4vh, 46px); font-weight: 800; line-height: 1.12; text-wrap: balance; text-shadow: 0 2px 10px rgba(34, 20, 26, .55); animation: gsIntroLine .6s .15s ease-out both; }
+@keyframes gsIntroLine { from { opacity: 0; transform: translateY(12px); } }
+.gs-intro-logo { position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(28px, env(safe-area-inset-left)); margin: 0; font-size: clamp(30px, 10vh, 64px); font-weight: 900; letter-spacing: -.02em; line-height: 1; text-shadow: 0 3px 14px rgba(34, 20, 26, .6); }
+.gs-intro-logo[hidden], .gs-intro button[hidden] { display: none; }
+.gs-intro-go { flex: none; display: flex; align-items: center; gap: 16px; }
+.gs-intro-dots { display: flex; gap: 7px; }
+.gs-intro-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 250, 242, .45); transition: background .3s, scale .3s; }
+.gs-intro-dots i.on { background: #ffc06d; scale: 1.3; }
+.gs-intro-next { display: grid; place-items: center; width: 56px; height: 56px !important; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(var(--go1), var(--go2)); color: #fff; box-shadow: 0 5px 0 var(--go3); cursor: pointer; }
+.gs-intro-next .icon { width: 28px; height: 28px; }
+.gs-intro-next:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--go3); }
+.gs-intro-skip { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); min-height: 44px; padding: 6px 18px; border: 0; border-radius: 999px; background: rgba(34, 20, 26, .5); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+/* who plays and the settings: full screen in the kitten's room, like the opening. The sides stay clear of a phone's notch. */
+.gs-who { --side: max(68px, calc(env(safe-area-inset-left) + 12px)); position: fixed; inset: 0; isolation: isolate; overflow: hidden; background: #2c2330; color: #fffaf2; }
+.gs-who-room { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; transform: scale(1.22); transform-origin: 50% 100%; }
+.gs-who::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(90deg, transparent 24%, rgba(34, 20, 26, .74) 56%); }
+.gs-who > :not(.gs-who-room) { z-index: 2; }
+.gs-who h1, .gs-ask span { margin: 0; font-weight: 800; line-height: 1.12; text-shadow: 0 2px 10px rgba(34, 20, 26, .6); }
+.gs-who h1 { font-size: clamp(26px, 7.8vh, 48px); }
+.gs-who-cat { display: block; object-fit: contain; object-position: 50% 100%; filter: drop-shadow(0 5px 3px rgba(34, 20, 26, .35)); }
+.gs-who-label { display: inline-flex; align-items: center; justify-content: center; height: auto; min-height: 30px; padding: 3px 12px; border: 0; border-radius: 999px; background: #fff6dd; color: #583914; font: inherit; font-size: clamp(13px, 3.7vh, 18px); font-weight: 800; line-height: 1.15; text-align: center; white-space: nowrap; }
+/* the name: the kitten on the left, the questions on the right */
+.gs-who-kitten { position: absolute; left: var(--side); bottom: 7vh; width: 33vw; display: grid; justify-items: center; gap: 8px; }
+.gs-who-kitten .gs-who-cat { width: 100%; height: 52vh; }
+.gs-who-kitten button.gs-who-label { min-height: 44px; padding: 6px 20px; font-size: 17px; box-shadow: 0 4px 0 #d9ad78; cursor: pointer; }
+.gs-settings .gs-who-kitten .gs-who-cat { height: 48vh; }
+.gs-who-says { position: relative; margin: 0; max-width: 100%; padding: 8px 18px; border-radius: 18px; background: #fffaf2; color: #3a2a1e; font-size: clamp(18px, 5.4vh, 28px); font-weight: 800; overflow-wrap: anywhere; text-align: center; }
+.gs-who-says::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -9px; border: 9px solid transparent; border-top-color: #fffaf2; border-bottom: 0; }
+.gs-who-form { position: absolute; left: 46vw; right: max(28px, env(safe-area-inset-right)); top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 4.6vh; padding: 14px 0 max(18px, env(safe-area-inset-bottom)); }
+.gs-settings .gs-who-form { gap: 2.8vh; }
+.gs-settings h1 { font-size: clamp(22px, 6.4vh, 38px); }
+.gs-ask { display: grid; gap: 8px; }
+.gs-ask span { font-size: clamp(20px, 6.2vh, 36px); }
+.gs-settings .gs-ask { gap: 4px; }
+.gs-settings .gs-ask span { font-size: clamp(16px, 4.4vh, 24px); }
+.game-screens .gs-ask input, .game-screens .gs-ask select { width: 100%; min-width: 0; height: auto; min-height: 50px; padding: 8px 16px; border: 3px solid #e8c79c; border-radius: 16px; background-color: #fffaf2; color: #3a2a1e; font: inherit; font-size: clamp(20px, 4vh, 30px); font-weight: 700; -webkit-user-select: text; user-select: text; }
+.game-screens .gs-settings .gs-ask input, .game-screens .gs-settings .gs-ask select { min-height: 44px; padding-block: 5px; font-size: 18px; }
+.game-screens .gs-ask select { padding-right: 24px; }
+.game-screens .gs-ask .gs-date select { padding-left: 12px; font-size: clamp(16px, 2.3vw, 26px); }
+.game-screens .gs-ask select.empty, .gs-ask input::placeholder { color: #7d6750; }
+.gs-ask input:focus, .gs-ask select:focus { outline: none; border-color: var(--go2); }
+.gs-ask input.missing { border-color: var(--go2); animation: gsMissing .4s; }
+@keyframes gsMissing { 25% { transform: translateX(-7px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-4px); } }
+.game-screens .gs-who-foot button { flex: none; box-sizing: border-box; height: 52px; padding-block: 0; }
+.gs-who-foot .gs-intro-next { width: 52px; height: 52px !important; }
+.gs-who-foot { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.gs-who-more { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.gs-link { height: 44px; padding: 0 4px; border: 0; background: none !important; color: #ffe9b8; font: inherit; font-size: 17px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.gs-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 18px; font-weight: 800; cursor: pointer; }
+.game-screens .gs-switch input { position: absolute; margin: 0; min-width: 0; opacity: 0; width: 1px; height: 1px; }
+.gs-switch i { position: relative; width: 56px; height: 32px; border-radius: 999px; background: #8b7768; transition: background .2s; }
+.gs-switch i::after { content: ''; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fffaf2; transition: translate .2s; }
+.gs-switch input:checked + i { background: var(--go2); }
+.gs-switch input:checked + i::after { translate: 24px 0; }
+/* the kittens: all in a row on the floor */
+.gs-who-kittens::before { background: linear-gradient(rgba(34, 20, 26, .72), transparent 44%, transparent 66%, rgba(34, 20, 26, .6)); }
+.gs-who-kittens .gs-who-room { transform: scale(1.6); }       /* closer: more floor for them to sit on */
+.gs-who-kittens h1 { position: absolute; top: max(5.4vh, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; }
+.gs-who-row { position: absolute; left: max(56px, env(safe-area-inset-left)); right: max(56px, env(safe-area-inset-right)); bottom: 19vh; display: flex; align-items: flex-start; justify-content: center; gap: 6px; }
+.game-screens .gs-who-pick { flex: 1 1 0; min-width: 0; max-width: 210px; height: auto; display: grid; justify-items: center; justify-content: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.gs-who-pick .gs-who-cat { width: min(41vh, 128%); height: auto; margin-bottom: 2px; transform-origin: 50% 100%; transition: transform .25s cubic-bezier(.3, 1.5, .5, 1), filter .25s; }
+/* the ones not chosen: a little less colour */
+.gs-who-pick[aria-pressed=false]:not(.locked) .gs-who-cat { filter: saturate(.45) brightness(.95) drop-shadow(0 5px 3px rgba(34, 20, 26, .35)); }
+.gs-who-pick[aria-pressed=true] .gs-who-cat { transform: scale(1.24); }
+.gs-who-pick[aria-pressed=true] .gs-who-label { background: var(--go2); color: #fff; }
+.game-screens .gs-who-pick.locked { opacity: 1; cursor: default; }
+.gs-who-pick.locked .gs-who-cat { filter: grayscale(1) brightness(.12); opacity: .62; }
+.gs-who-pick .gs-who-label { max-width: 100%; white-space: normal; padding: 3px 7px; font-size: clamp(11.5px, min(3.2vh, 1.5vw), 18px); }
+.gs-who-pick.locked .gs-who-label { background: #e6dac4; color: #685843; }
+.gs-who-kittens .gs-who-foot { position: absolute; left: var(--side); right: max(28px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
+.gs-who-foot .gs-who-back { margin-right: auto; }
+.gs-who-back { background: #fff6dd; color: #8a5a2c; box-shadow: 0 5px 0 #d9ad78; }
+.gs-who-back .icon { rotate: 180deg; }
+.gs-who button:focus-visible, .gs-switch input:focus-visible + i { outline: 3px solid #ffc06d; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .gs-ask input.missing { animation: none; } .gs-who-pick .gs-who-cat { transition: none; } }
+.gs-intro button:focus-visible { outline: 3px solid #ffc06d; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .gs-intro-art.on, .gs-intro-line { animation: none; } }
+.gs-map, .gs-room {
+  position: fixed; inset: 0; display: grid; overflow: hidden; background: #f7e8cd;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/* the maps: a parchment as wide as the screen (--w), dragged around when it is higher; --t is a unit for what lies over it */
+.gs-map { --t: min(100dvh / 390, 100vw / 844); display: block; padding: 0; background: var(--edge, #fbf3e1); color: #4b3018; font-weight: 700; }
+.gs-valley { --w: max(100vw, 153.8dvh); --h: calc(var(--w) * .65034); }
+.gs-place { --w: max(100vw, 150dvh); --h: calc(var(--w) * .66667); }
+.gs-map button { height: auto; color: inherit; font: inherit; font-weight: 800; }
+.gs-map-viewport { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: none; cursor: grab; }
+.gs-map-viewport::-webkit-scrollbar { display: none; }
+.gs-map-viewport:focus { outline: none; }
+.gs-map-viewport.dragging { cursor: grabbing; }
+.gs-map-land { position: relative; width: var(--w); height: var(--h); margin: 0 auto; }
+.gs-place .gs-map-land { margin-top: calc(var(--t) * 46); margin-bottom: calc(var(--t) * 14); animation: gsMapIn .45s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes gsMapIn { from { opacity: 0; transform: scale(1.06); } }
+.gs-valley.into .gs-map-land { opacity: 0; transform: scale(1.08); transition: opacity .26s, transform .26s; }
+.gs-map-picture { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.4s ease-in-out; }
+.gs-map-picture.on { opacity: 1; }
+/* the picture's edges go into the parchment around it */
+.gs-place .gs-map-picture { -webkit-mask: linear-gradient(transparent, #000 4%, #000 97%, transparent), linear-gradient(90deg, transparent, #000 1.5%, #000 98.5%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, #000 4%, #000 97%, transparent), linear-gradient(90deg, transparent, #000 1.5%, #000 98.5%, transparent); mask-composite: intersect; }
+/* under the top bar the map goes pale, so the bar is read over it */
+.gs-map::after { content: ''; position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--t) * 84); background: linear-gradient(var(--edge, #fbf3e1) 30%, transparent); opacity: .85; pointer-events: none; }
+.gs-map-trail svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gs-map-trail path { fill: none; }
+/* a level: a shield (map.js draws it); the button is as big as the shield and its stars */
+.gs-map .gs-map-level { position: absolute; z-index: 2; width: calc(var(--w) * .072); height: calc(var(--w) * .08); padding: 0; border: 0; background: none; translate: -50% -46%; cursor: pointer; }
+.gs-map-level svg { position: absolute; left: 50%; top: 46%; width: calc(var(--w) * .1); height: calc(var(--w) * .1); translate: -50% -50%; pointer-events: none; filter: drop-shadow(0 calc(var(--w) * .0025) calc(var(--w) * .002) rgba(40, 22, 10, .55)); }
+.gs-map-badge { transition: transform .15s; }
+.gs-map-level:active .gs-map-badge { transform: scale(.94); }
+.gs-map .gs-map-level.locked { cursor: default; }
+.gs-map-glow { animation: gsGlow 1.8s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes gsGlow { from { opacity: .65; transform: scale(.9); } to { transform: scale(1.06); } }
+.gs-map .gs-map-level.going { animation: gsGoing .5s ease-in-out infinite alternate; }
+@keyframes gsGoing { to { scale: 1.12; } }
+/* the valley's places: their names on small signs; the ones in the mist only with a padlock */
+.gs-map .gs-map-sign { position: absolute; z-index: 2; translate: -50% -50%; display: grid; justify-items: center; gap: 1px; min-height: 44px; padding: calc(var(--t) * 5) calc(var(--t) * 16) calc(var(--t) * 6); border: 2px solid #8a5a2c; border-radius: calc(var(--t) * 14); background: linear-gradient(#fffceb, #f3dba6); color: #4b2916; font-size: calc(var(--t) * 17); line-height: 1.15; white-space: nowrap; box-shadow: 0 calc(var(--t) * 3) calc(var(--t) * 6) rgba(60, 35, 12, .35); cursor: pointer; }
+.gs-map-sign small { font-size: calc(var(--t) * 13); font-weight: 700; }
+.gs-map .gs-map-sign.now { border-color: var(--go3); background: linear-gradient(var(--go1), var(--go2)); color: #fff; font-size: calc(var(--t) * 19); }
+.gs-map .gs-map-sign.shut { border-color: #b9a88c; background: rgba(251, 243, 225, .8); color: #7a6a55; box-shadow: none; font-size: calc(var(--t) * 15); }
+.gs-map-sign.shut .icon { display: block; width: calc(var(--t) * 16); height: calc(var(--t) * 16); }
+.gs-map .gs-map-sign:active { translate: -50% calc(-50% + 2px); }
+/* the choice at a three-star level */
+.gs-map-pop { position: absolute; z-index: 4; translate: -50% -100%; display: flex; gap: calc(var(--t) * 8); padding: calc(var(--t) * 8); border-radius: calc(var(--t) * 18); background: #fff8ec; border: calc(var(--t) * 3) solid #e8c79c; box-shadow: 0 calc(var(--t) * 4) calc(var(--t) * 12) rgba(60, 35, 12, .4); }
+.gs-map-pop.low { translate: -50% 0; }
+.gs-map .gs-map-pop button { min-height: 44px; padding: calc(var(--t) * 6) calc(var(--t) * 14); font-size: calc(var(--t) * 16); white-space: nowrap; }
+.gs-map .gs-map-pop .gs-ok { color: #fff; }
+/* over the maps, in one line: back to the valley, the name, the places with how much of each is done, the kitten's room */
+.gs-map-title { position: absolute; z-index: 8; top: calc(max(calc(var(--t) * 10), env(safe-area-inset-top)) + calc(var(--t) * 25)); transform: translateY(-50%); left: max(calc(var(--t) * 62), calc(env(safe-area-inset-left) + 8px)); max-width: 26vw; padding: calc(var(--t) * 5) calc(var(--t) * 16); border-radius: 999px; background: #fff6ddf2; box-shadow: 0 calc(var(--t) * 2) calc(var(--t) * 5) rgba(60, 35, 12, .25); font-size: calc(var(--t) * 17); font-weight: 800; pointer-events: none; }
+.gs-map-title.beside { left: calc(max(calc(var(--t) * 62), calc(env(safe-area-inset-left) + 8px)) + calc(var(--t) * 58)); }
+.gs-map .gs-map-back { position: absolute; z-index: 8; top: max(calc(var(--t) * 10), env(safe-area-inset-top)); left: max(calc(var(--t) * 62), calc(env(safe-area-inset-left) + 8px)); display: grid; place-items: center; width: calc(var(--t) * 50); height: calc(var(--t) * 50); padding: 0; border: 3px solid #e8c79c; border-radius: 50%; background: #fff1df; color: #9a6a3c; box-shadow: 0 calc(var(--t) * 4) 0 #d9ad78; cursor: pointer; }
+.gs-map-back .icon { width: calc(var(--t) * 24); height: calc(var(--t) * 24); }
+.gs-map-stops { position: absolute; z-index: 8; top: max(calc(var(--t) * 10), env(safe-area-inset-top)); left: 54%; translate: -50% 0; display: flex; gap: calc(var(--t) * 7); }
+.gs-map .gs-map-stop { position: relative; display: block; width: calc(var(--t) * 50); height: calc(var(--t) * 50); padding: calc(var(--t) * 5); border: 0; border-radius: 50%; background: conic-gradient(var(--go2) calc(var(--done) * 1%), #fff6dd 0); box-shadow: 0 calc(var(--t) * 3) calc(var(--t) * 5) rgba(60, 35, 12, .4); transition: transform .25s; cursor: pointer; }
+.gs-map-stop i { display: block; width: 100%; height: 100%; border-radius: 50%; background-size: auto 340%; }
+.gs-map-stop.here { transform: scale(1.16); }
+.gs-map-stop.shut i { filter: grayscale(.7) brightness(1.15) opacity(.5); }
+.gs-map-stop span { position: absolute; inset: 0; display: grid; place-items: center; }
+.gs-map-stop .icon { width: calc(var(--t) * 22); height: calc(var(--t) * 22); }
+.gs-map .gs-map-room { position: absolute; z-index: 8; box-sizing: border-box; height: calc(var(--t) * 50); font-size: calc(var(--t) * 17); top: max(calc(var(--t) * 10), env(safe-area-inset-top)); right: max(calc(var(--t) * 24), env(safe-area-inset-right)); }
+.gs-map .gs-map-room .gs-profile-pic { width: calc(var(--t) * 40); height: calc(var(--t) * 40); }
+.gs-map-toast { position: absolute; z-index: 9; left: 50%; bottom: max(calc(var(--t) * 16), env(safe-area-inset-bottom)); translate: -50% 0; padding: calc(var(--t) * 8) calc(var(--t) * 20); border-radius: 999px; background: #3a2a1eee; color: #fffaf2; font-size: calc(var(--t) * 17); white-space: nowrap; pointer-events: none; }
+.gs-map button:focus-visible { outline: 3px solid var(--go3); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .gs-map-glow, .gs-place .gs-map-land { animation: none; } .gs-map-picture { transition: none; } }
+.gs-room { overflow: hidden; display: block; padding: 0; }
+.gs-room-scene { position: absolute; inset: 0; background: #f1e6d2 center bottom / cover no-repeat; touch-action: none; }
+/* the money: fish */
+.gs-fish { width: 1.4em; height: 1.4em; object-fit: contain; vertical-align: -0.35em; }
+.gs-coins { display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; height: 44px; padding: 0 13px; border-radius: 999px; border: 3px solid #e8c79c; background: #fff; color: #583914; box-shadow: 0 4px 0 #d9ad78; }
+.gs-room-bottom { position: absolute; z-index: 300; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: calc(100% - 24px); }
+.gs-room-furniture { touch-action: none; cursor: grab; }
+.gs-room-furniture.dragging { cursor: grabbing; filter: drop-shadow(0 8px 6px #5a3a1e66); }
+.gs-room-furniture.picked { outline: 3px dashed var(--go2); outline-offset: 4px; border-radius: 12px; }
+.gs-room-furniture, .gs-room-kitten { position: absolute; width: clamp(45px, 10vw, 100px); transform: translate(-50%, -50%); }
+.gs-room-furniture { padding: 0; border: 0; background: transparent; cursor: pointer; }
+.gs-room-furniture img { display: block; width: 100%; max-height: 90px; object-fit: contain; }
+.gs-room .gs-room-kitten { z-index: 85; top: auto; bottom: 8%; left: 18%; height: 22%; width: auto; transform: translateX(-50%); object-fit: contain; pointer-events: none; }
+.gs-room-notice { margin: 0; padding: 6px 14px; border-radius: 999px; border: 2px solid #e8c79c; background: rgba(255, 248, 236, .94); color: #583914; font-weight: 700; }
+.gs-chest-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.gs-chest-actions button { padding: 6px 12px; font-size: 15px; }
+/* the profile on the map (top right): the kitten in a round frame and the name; it opens the room */
+.gs-profile { display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px !important; border-radius: 999px; border: 3px solid #e8c79c; background: #fff; color: #583914; font: inherit; font-weight: 800; box-shadow: 0 4px 0 #d9ad78; cursor: pointer; }
+.gs-profile-pic, .gs-icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff1df; overflow: hidden; }
+.gs-profile-pic img, .gs-icon-btn img { width: 100%; height: 100%; object-fit: contain; }
+/* the room's tools: the coins, then round buttons for the kitten, the shop and the inventory; each opens its panel */
+.gs-room-tools { display: flex; align-items: center; gap: 8px; }
+.gs-room-tools strong { margin-right: 4px; }
+.gs-icon-btn { flex: none; height: 44px !important; padding: 0 !important; border: 3px solid #e8c79c; color: #9a6a3c; box-shadow: 0 4px 0 #d9ad78; cursor: pointer; }
+.gs-icon-btn .icon { width: 24px; height: 24px; }
+.gs-icon-btn[aria-pressed=true] { border-color: var(--go2); background: var(--go0); box-shadow: 0 4px 0 var(--go3); }
+.gs-room-drawer { position: absolute; z-index: 301; top: calc(max(10px, env(safe-area-inset-top)) + 58px); right: max(10px, env(safe-area-inset-right)); width: min(480px, calc(100% - 27dvh - 168px)); max-height: calc(100% - 78px); overflow: auto; padding: 10px 14px 12px; border: 3px solid #e8c79c; border-radius: 18px; background: #fff8ec; box-shadow: 0 10px 30px #5a3a1e40; }
+.gs-room-drawer h2 { margin: 0 0 8px; font-size: 18px; }
+.gs-room-drawer .gs-kittens { grid-template-columns: repeat(3, 1fr); }
+.gs-room-drawer .gs-pick { padding: 8px 4px 7px; font-size: clamp(12.5px, 1.75vw, 14px); }
+.gs-room-drawer .gs-pick img { height: 74px; }        /* all are as high, so all are the same size */
+/* a panel is open: what the room says stands beside it, not under it */
+@media (min-width: 700px) {
+  .gs-room-hud:has(.gs-room-drawer) .gs-room-bottom { left: calc((100% - 388px) / 2); max-width: calc(100% - 610px); }
+  .gs-room-hud:has(.gs-room-drawer) .gs-room-notice { border-radius: 18px; text-align: center; }
+}
+/* the lessons: a list, the done ones ticked, the next one in orange */
+.gs-lessons { display: grid; gap: 8px; }
+.gs-lesson { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; padding: 8px 14px 8px 8px; border: 3px solid #f0dcc0; border-radius: 18px; background: #fff; color: #583914; font: inherit; text-align: left; cursor: pointer; box-shadow: 0 4px 0 #ecd2ae; }
+.gs-lesson i { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #f4e6d0; color: #8a6238; font-style: normal; font-weight: 800; font-size: 18px; }
+.gs-lesson.learned i { background: #dcedc8; color: #4b7a2a; }
+.gs-lesson span { display: grid; }
+.gs-lesson b { font-size: 17px; }
+.gs-lesson small { font-size: 14px; }
+.gs-lesson.next { border-color: var(--go2); background: #fff1df; box-shadow: 0 4px 0 var(--go3); }
+.gs-lesson.next i { background: var(--go2); color: #fff; }
+.gs-learn.call { color: #fff; background: var(--go2); border-color: var(--go0); animation: gsCall 1.6s ease-in-out infinite; }
+@keyframes gsCall { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .gs-learn.call { animation: none; } }
+/* what is sold and what is kept: cards */
+.gs-room-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
+.gs-room-items p { grid-column: 1 / -1; margin: 0; font-size: 16px; }
+.gs-item { position: relative; display: grid; grid-template-rows: 38px 1fr; justify-items: center; align-items: center; gap: 3px; min-width: 0; padding: 6px 4px; border: 3px solid #f0dcc0; border-radius: 16px; background: #fff; color: #583914; font: inherit; cursor: pointer; box-shadow: 0 4px 0 #ecd2ae; white-space: normal; }
+.gs-item:active { transform: translateY(3px); box-shadow: 0 1px 0 #ecd2ae; }
+.gs-item img { width: 100%; height: 38px; object-fit: contain; }
+.gs-item b { font-size: 12.5px; line-height: 1.12; text-align: center; }
+.gs-item span { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border-radius: 999px; background: #ffe7c6; font-size: 15px; font-weight: 800; }
+.gs-item .gs-fish { width: 22px; height: 14px; }
+.gs-item small { font-size: 11.5px; line-height: 1; color: #9a4f24; }
+.gs-item:disabled { opacity: .5; cursor: default; }
+@media (max-width: 440px) {
+  .gs-intro-foot { flex-wrap: wrap; }
+}
+.gs-ok:active, .gs-pick:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--go3); }
+.gs-date { display: grid; grid-template-columns: .95fr 1.5fr 1.2fr; gap: 8px; }
+.gs-kittens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.gs-pick { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 6px; border-radius: 18px; border: 3px solid #f0dcc0; background: #fff; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; color: inherit; box-shadow: 0 4px 0 #ecd2ae; }
+.gs-pick img { width: 100%; height: clamp(54px, 12vh, 84px); object-fit: contain; }
+.gs-pick[aria-pressed=true] { border-color: var(--go2); background: #fff1df; box-shadow: 0 4px 0 var(--go3); }
+.gs-ok, .gs-back { font: inherit; font-size: 20px; font-weight: 800; padding: 10px 26px; border-radius: 18px; border: 0; cursor: pointer; }
+.gs-ok { background: linear-gradient(var(--go1), var(--go2)); color: #fff; box-shadow: 0 5px 0 var(--go3); }
+.gs-ok:disabled { background: #e6d8c6; box-shadow: 0 5px 0 #cdbca6; color: #fffaf2; cursor: default; }
+.gs-back { background: #fff; color: #b0855a; border: 3px solid #e8c79c; box-shadow: 0 5px 0 #d9ad78; }
+/* the editor's own button and field sizes do not apply here */
+.game-screens button { height: auto; }
+.game-screens .gs-pick:hover { background: #fffaf2; }
+.game-screens .gs-pick[aria-pressed=true]:hover { background: #fff1df; }
+.game-screens .gs-ok:hover { background: linear-gradient(var(--go1), var(--go2)); }
+.gs-pick { min-width: 0; }
+.gs-pick span { max-width: 100%; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
+@media (max-height: 430px) {
+  .gs-pick { padding: 4px 3px; font-size: 12px; border-radius: 14px; }
+  .gs-pick img { height: 46px; }
+  .gs-kittens { gap: 7px; }
+  .gs-ok, .gs-back { font-size: 18px; padding: 8px 22px; }
+}
+
+/* ---------- a ?play link on a computer: the game inside a device at its real size (showDeviceSim in editor.js) */
+.sim-page { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #2b2a33; color: #c9c6d6; font: 13px/1.4 Inter, system-ui, sans-serif; }
+.sim-holder { position: relative; flex: none; }
+.sim-phone { position: absolute; left: 0; top: 0; box-sizing: content-box; border: 14px solid #111; border-radius: calc(var(--sim-r, 0px) + 14px); background: #000; box-shadow: 0 0 0 2px #45434f, 0 24px 60px rgba(0, 0, 0, .5); transform-origin: 0 0; }
+.sim-screen { display: block; width: 100%; height: 100%; border: 0; border-radius: var(--sim-r, 0px); background: #fff; }
+/* an iPhone's island (on the left, held sideways) and its home bar: what covers the game there */
+.sim-phone.notch::before { content: ''; position: absolute; z-index: 1; left: 9px; top: 50%; width: 30px; height: 120px; margin-top: -60px; border-radius: 15px; background: #000; pointer-events: none; }
+.sim-phone.notch::after { content: ''; position: absolute; z-index: 1; left: 50%; bottom: 7px; width: 140px; height: 5px; margin-left: -70px; border-radius: 3px; background: rgba(255, 255, 255, .8); pointer-events: none; }
+.sim-bar { display: flex; align-items: center; gap: 8px; }
+.sim-bar select { height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid #55525f; background: #3a3844; color: #fff; font: inherit; }
+.sim-bar span { color: #8e8a9c; white-space: nowrap; }
+
+/* the windows on a phone held sideways (about 390 high): smaller, so the picture, the stars and the buttons fit */
+@media (max-height: 500px) {
+  .done { padding: 10px 18px; gap: 6px; border-radius: 18px; max-height: calc(100% - 16px); }
+  .done .hud-big { max-height: 84px; }
+  .done-stars img { height: 32px; }
+  .done h3 { font-size: 16px; }
+  .done .row { gap: 6px; }
+}
+/* the whole game (not a scene tried from the editor): the level's buttons, its stars and the end windows look like the room */
+.app.game .topbar { top: max(10px, env(safe-area-inset-top)); right: max(24px, env(safe-area-inset-right)); gap: 8px; padding: 0; background: none; box-shadow: none; }
+.app.game .topbar .tool { width: 44px; height: 44px; border: 3px solid #e8c79c; border-radius: 50%; background: #fff1df; color: #9a6a3c; box-shadow: 0 4px 0 #d9ad78; }
+.app.game .topbar .tool:active { transform: translateY(3px); box-shadow: 0 1px 0 #d9ad78; }
+.app.game .topbar .tool .icon { width: 22px; height: 22px; }
+.app.game .game-coins { order: -1; display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; height: 44px; padding: 0 14px; border: 3px solid #e8c79c; border-radius: 999px; background: #fff; box-shadow: 0 4px 0 #d9ad78; font-weight: 800; }
+.app.game .level-stats { top: max(10px, env(safe-area-inset-top)); box-sizing: border-box; height: 44px; padding: 0 16px; border: 3px solid #e8c79c; border-radius: 999px; background: #fff6dd; box-shadow: 0 4px 0 #d9ad78; }
+.app.game .stats-stars .st > img, .app.game .stats-gem > img { height: 24px; }
+.app.game .stats-group.bonus { border-color: #e8c79c; }
+.app.game:has(.done:not([hidden])) .topbar, .app.game:has(.done:not([hidden])) .level-stats { visibility: hidden; }
+.app.game .done { box-sizing: border-box; gap: 10px; min-width: min(430px, calc(100% - 40px)); max-height: calc(100% - 20px); padding: 14px 24px 20px; border: 3px solid #e8c79c; border-radius: 26px; background: #fff8ec; color: #3a2a1e; box-shadow: 0 6px 0 #d9ad78, 0 0 0 200vmax rgba(34, 20, 26, .5); }
+.app.game .done .hud-big { max-height: min(104px, 26vh); }
+.app.game .done h3 { font-size: 24px; font-weight: 800; color: #583914; }
+.app.game .done-stars { display: flex; margin: -4px 0 4px; font-size: 0; }
+.app.game .done-stars img { height: 46px; margin: 0 4px; }
+.app.game .done .row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 10px; margin-top: 4px; }
+/* the small ones are round, only their picture; the one to go on with is big and orange */
+.app.game .done .row button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; width: 50px; height: 50px; padding: 0; border: 3px solid #e8c79c; border-radius: 999px; background: #fff1df; color: #9a6a3c; font-size: 0; font-weight: 800; box-shadow: 0 4px 0 #d9ad78; }
+.app.game .done .row button:active { transform: translateY(3px); box-shadow: 0 1px 0 #d9ad78; }
+.app.game .done .row button .icon { width: 24px; height: 24px; }
+.app.game .done .row [data-act=stop], .app.game .done .row [data-act=keep] { display: none; }
+.app.game .done .row [data-act=free] { width: auto; padding: 0 18px; font-size: 17px; color: #7a5128; }
+.app.game .done .row [data-act=next], .app.game .done.fail .row [data-act=restart], .app.game .done .row:not(:has([data-act=next]:not([hidden]))) [data-act=map] { order: 1; width: auto; padding: 0 22px; border: 0; background: linear-gradient(var(--go1), var(--go2)); color: #fff; font-size: 19px; box-shadow: 0 5px 0 var(--go3); }
+.app.game .done.fail .row [data-act=map] { order: 0 !important; width: 50px !important; padding: 0 !important; border: 3px solid #e8c79c !important; background: #fff1df !important; color: #9a6a3c !important; font-size: 0 !important; box-shadow: 0 4px 0 #d9ad78 !important; }
+/* the room is a scene: its buttons float over the game, the rest of the screen is the game's (the kitten plays there) */
+.gs-room-hud { z-index: 25; background: transparent; pointer-events: none; }
+.gs-room-hud > * { pointer-events: auto; }
+.gs-room-hud .gs-room-tools { position: absolute; z-index: 300; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
+/* the map at the top left, right of the paw's arc (which is as high as the screen): a little picture of it, to go and play */
+.gs-room-hud .gs-room-map { position: absolute; z-index: 300; top: max(10px, env(safe-area-inset-top)); left: max(27dvh, env(safe-area-inset-left)); width: 124px; height: 78px; padding: 0; overflow: hidden; display: block; border: 3px solid #e8c79c; border-radius: 16px; background: #cfe4b8; box-shadow: 0 4px 0 #d9ad78; cursor: pointer; }
+.gs-room-map img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 20% 70%; }
+.gs-room-map b { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 3px; background: linear-gradient(var(--go1), var(--go2)); color: #fff; font-size: 16px; line-height: 1.2; text-align: center; }
+.gs-room-map:active { transform: translateY(4px); box-shadow: 0 0 0 #d9ad78; }
+.gs-room-map:focus-visible { outline: 3px solid var(--go2); outline-offset: 3px; }
+.gs-room-hud .gs-room-bottom { pointer-events: none; }
+.gs-room-hud .gs-room-bottom > * { pointer-events: auto; }
+.gs-room-hud button { height: auto; }
+.gs-room-hud .gs-ok:hover { background: linear-gradient(var(--go1), var(--go2)); }
+.app.room .topbar, .app.room [data-stats], .app.room .game-coins { display: none !important; }
+/* a kitten not open yet: a dark shadow, with a padlock and how many levels are left */
+.gs-pick.locked { cursor: default; opacity: .75; }
+.gs-pick.locked img { filter: grayscale(1) brightness(.12); opacity: .62; }
+.gs-room-hud .gs-room-notice { pointer-events: none; user-select: none; -webkit-user-select: none; }

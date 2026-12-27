@@ -96,5 +96,10 @@
    12
   ]
  ],
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "light": {
+  "x": 31,
+  "y": 16,
+  "r": 260
+ }
 }

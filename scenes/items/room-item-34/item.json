@@ -81,5 +81,12 @@
   ]
  ],
  "breakable": false,
- "kittenBreaks": false
+ "kittenBreaks": false,
+ "hearth": {
+  "x": 161,
+  "top": 99,
+  "spring": 150,
+  "half": 58,
+  "bottom": 230
+ }
 }

@@ -134,5 +134,10 @@
  ],
  "breakable": false,
  "kittenBreaks": false,
- "sound": "metal"
+ "sound": "metal",
+ "light": {
+  "x": 122,
+  "y": 290,
+  "r": 520
+ }
 }

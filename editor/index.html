@@ -9,8 +9,6 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Angle Kittens">
 <title>Angle Kittens · level editor</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="editor.css">
 </head>
 <body>
@@ -58,6 +56,8 @@
         <button type="button" class="tool play" data-act="play" title="Play with the kitten (P)"><span data-icon="play"></span></button>
         <button type="button" class="tool" data-act="restart" data-hud-btn="btnRestart" title="Restart the level (R)"><span data-icon="rotate-ccw"></span></button>
         <button type="button" class="tool" data-act="sound" title="Sound (M)"><span data-icon="volume-2"></span></button>
+        <button type="button" class="tool game-only" data-act="home" title="Моята стая" aria-label="Моята стая"><span data-icon="house"></span></button>
+        <span class="game-coins" data-game-coins hidden></span>
         <span class="fps" data-fps title="Frames per second&#10;How many times a second the game is drawn: 60 is smooth. Only in the editor."></span>
         <span class="bar-sep"></span>
         <!-- the editing tools, in the same bar; hidden while playing -->
@@ -118,7 +118,10 @@
         <div class="done-bonus" data-done-bonus></div>
         <h3 data-hud-text="winTitle">Браво! Нивото е готово.</h3>
         <div class="row">
-          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="pill-btn game-only" data-act="prev" aria-label="Предишно ниво"><span data-icon="chevron-left"></span>Предишно ниво</button>
+          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain" title="Отначало" aria-label="Отначало"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="pill-btn game-only" data-act="map" title="Картата" aria-label="Картата"><span data-icon="map"></span>Картата</button>
+          <button type="button" class="pill-btn game-only" data-act="free" hidden>Свободна игра</button>
           <button type="button" class="pill-btn" data-act="keep" data-hud-btn="btnKeep">Играй още</button>
           <button type="button" class="accent" data-act="stop" data-hud-btn="btnStopDone">Стоп</button>
           <button type="button" class="accent" data-act="next" data-hud-btn="btnNext" hidden>Следващо ниво<span data-icon="chevron-right"></span></button>
@@ -128,7 +131,8 @@
         <img class="hud-big" data-hud-pic="failPic" alt="" hidden>
         <h3 data-hud-text="failTitle">Опитай пак!</h3>
         <div class="row">
-          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="pill-btn" data-act="restart" data-hud-btn="btnAgain" title="Отначало" aria-label="Отначало"><span data-icon="rotate-ccw"></span>Отначало</button>
+          <button type="button" class="pill-btn game-only" data-act="map" title="Картата" aria-label="Картата"><span data-icon="map"></span>Картата</button>
           <button type="button" class="accent" data-act="stop" data-hud-btn="btnStopDone">Стоп</button>
         </div>
       </div>

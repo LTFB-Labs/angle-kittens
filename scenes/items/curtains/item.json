@@ -150,5 +150,6 @@
  ],
  "breakable": false,
  "kittenBreaks": false,
- "sound": "soft"
+ "sound": "soft",
+ "sway": 0.14
 }

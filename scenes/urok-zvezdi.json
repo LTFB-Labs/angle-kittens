@@ -1,0 +1,223 @@
+{
+ "id": "urok-zvezdi",
+ "name": "Урок: Звездите",
+ "description": "Скок до звездите и рибката по пътя.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-stucco",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 290,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "stool",
+   "x": 600,
+   "y": 462.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p2",
+   "item": "table",
+   "x": 940,
+   "y": 424.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": "touch"
+  },
+  {
+   "id": "p3",
+   "item": "toy-fish",
+   "x": 740,
+   "y": 290,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "bonus": true
+  },
+  {
+   "id": "p4",
+   "item": "room-item-05",
+   "x": 1110,
+   "y": 300,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-12",
+   "x": 1420,
+   "y": 209.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1110,
+   "y": 278,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [],
+ "tasks": [],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "g0",
+   "type": "act",
+   "who": "kitty-helper",
+   "state": "say",
+   "args": {
+    "text": "Сега няма задача: ти решаваш. Скочи до звездата на табуретката!"
+   },
+   "wait": false,
+   "next": {
+    "id": "w1",
+    "type": "wait",
+    "branches": [
+     {
+      "event": {
+       "kind": "goal",
+       "id": "p1"
+      },
+      "next": {
+       "id": "g1",
+       "type": "act",
+       "who": "kitty-helper",
+       "state": "say",
+       "args": {
+        "text": "Супер! А сега масата. По пътя виси и рибка!"
+       },
+       "wait": true,
+       "next": {
+        "id": "w2",
+        "type": "wait",
+        "branches": [
+         {
+          "event": {
+           "kind": "goal",
+           "id": "p2"
+          },
+          "next": {
+           "id": "g2",
+           "type": "act",
+           "who": "kitty-helper",
+           "state": "say",
+           "args": {
+            "text": "Готово! Вече можеш да играеш."
+           },
+           "wait": true,
+           "next": {
+            "id": "f2",
+            "type": "done"
+           }
+          }
+         },
+         {
+          "event": {
+           "kind": "miss"
+          },
+          "next": {
+           "id": "w2m",
+           "type": "act",
+           "who": "kitty-helper",
+           "state": "say",
+           "args": {
+            "text": "Почти! По-ниска лапичка е по-далечен и нисък скок."
+           },
+           "wait": false,
+           "next": null
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "event": {
+       "kind": "miss"
+      },
+      "next": {
+       "id": "w1m",
+       "type": "act",
+       "who": "kitty-helper",
+       "state": "say",
+       "args": {
+        "text": "Почти! Пробвай с друг ъгъл."
+       },
+       "wait": false,
+       "next": null
+      }
+     }
+    ]
+   }
+  }
+ },
+ "lesson": {
+  "hand": "late"
+ },
+ "goals": [
+  "p1",
+  "p2"
+ ]
+}

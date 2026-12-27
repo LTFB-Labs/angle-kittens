@@ -123,5 +123,10 @@
  "breakable": true,
  "strength": 5,
  "kittenBreaks": false,
- "sound": "ceramic"
+ "sound": "ceramic",
+ "light": {
+  "x": 90,
+  "y": 70,
+  "r": 380
+ }
 }

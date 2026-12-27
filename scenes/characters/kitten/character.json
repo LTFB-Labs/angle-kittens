@@ -162,5 +162,6 @@
   }
  ],
  "defaultState": "idle",
- "talkState": null
+ "talkState": null,
+ "choose": false
 }

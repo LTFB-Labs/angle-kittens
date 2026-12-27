@@ -1,0 +1,54 @@
+{
+ "id": "kotka-staya",
+ "name": "Котешката стая",
+ "description": "",
+ "w": 2100,
+ "h": 700,
+ "color": "#f1e6d2",
+ "background": "pack-attic-lookout",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": true
+ },
+ "kitten": {
+  "x": 420,
+  "y": 570,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1
+ },
+ "placed": [],
+ "characters": [],
+ "overlays": [],
+ "solids": [
+  {
+   "id": "pod",
+   "kind": "line",
+   "name": "floor",
+   "points": [
+    [
+     0,
+     610
+    ],
+    [
+     2100,
+     610
+    ]
+   ],
+   "smooth": false,
+   "friction": 0.8,
+   "bounce": 0,
+   "target": false
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": false
+  }
+ ]
+}

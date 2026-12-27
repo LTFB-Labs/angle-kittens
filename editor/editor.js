@@ -10,6 +10,10 @@ import { SAY, NARRATOR, NEAR_R, newFlow, hasDone, sayTime, createRunner } from '
 import { GUIDE, TOUR } from './help.js';
 import { INPUTS, CONDS, angleRange, solveJump, createTaskRunner } from './tasks.js';
 import { sfx, startMusic, stopMusic, isMuted, setMuted, SOUNDS } from './audio.js';
+import { drawLively, pressedPicture, outOfFocus, drawSunFloor, drawSunAir, drawFireGlow, drawEvening } from './living.js';
+import { INTRO_ART, createGameScreens, readPlayer } from './start.js';
+import { WORLD_ART, ROOM_ITEMS, ROOM_CHEST_ITEM, ROOM_SCENE, ROOM_TOOLS, LASER_ART, CHEST, FISH_ART, DEFAULT_PLACES, LESSONS, isLesson, kittenNeed, createCampaignProgress, roomHud } from './campaign.js';
+import { VALLEY_ART } from './map.js';
 
 const CAMERA = { w: 1170, h: 540 };   // the game's screen (app/draw.js); its width follows the device below
 /** The devices the camera can be: always 540 high, as wide as the device's screen on its side is in proportion.
@@ -110,7 +114,15 @@ function setCamera(next) {
 // ---------------------------------------------------------------- server
 /** The published copy (GitHub Pages) has no server: the levels are read from the files publish.sh puts there, and nothing is saved. */
 let readOnly = false;
+/** The game's own colour for what to press and where to aim, as in the styles (--go). */
+const goColour = () => getComputedStyle(document.documentElement).getPropertyValue('--go2').trim() || '#24806c';
+/** The whole game runs (not the editor, nor one scene's ?play link). */
+const asGame = !!BUILD || (new URLSearchParams(location.search).has('play') && !new URLSearchParams(location.search).get('scene'));
 let playerOnly = false;   // opened by a ?play link: only the game, no way back to editing
+/** The game's start and settings screens (start.js): only when the editor runs as the game, not for one scene's ?play link. */
+let gameScreens = /** @type {null | ReturnType<typeof createGameScreens>} */ (null);
+let ownKitten = '';       // the kitten the child chose there (a character's id): it plays in every level
+const campaignProgress = createCampaignProgress();
 async function api(method, path, body, type = 'application/json') {
   if (readOnly) {
     if (method !== 'GET') throw new Error('here you can only look and play, changes are not saved');
@@ -141,9 +153,33 @@ function saveLibrary() {
 let levelOrder = [];
 /** The levels in order (only scenes that are there). */
 const levels = () => levelOrder.filter((id) => sceneList.some((s) => s.id === id));
+/**
+ * The campaign's places (the house, the yard, …), kept in levels.json next to the order: [{ id, name, image, levels }].
+ * A level not listed in any place belongs to the place of the level before it (the first place at the start), so a new
+ * level joins the place the order ends in.
+ */
+let levelPlaces = structuredClone(DEFAULT_PLACES);
+/** Each level's place: level id → place id, along the order. */
+function placeMap() {
+  const map = new Map();
+  let at = levelPlaces[0]?.id;
+  for (const id of levels()) {
+    at = levelPlaces.find((p) => p.levels?.includes(id))?.id || at;
+    map.set(id, at);
+  }
+  return map;
+}
+/** Puts a level in a place; every level's place is written out, so the others stay where they are. */
+function setLevelPlace(id, placeId) {
+  const map = placeMap();
+  map.set(id, placeId);
+  for (const p of levelPlaces) p.levels = levels().filter((x) => map.get(x) === p.id);
+  saveLevels();
+}
 function saveLevels() {
   levelOrder = levels();
-  api('PUT', 'levels', { order: levelOrder }).catch((e) => flash('The level order was not saved: ' + e.message, true));
+  const places = levelPlaces.map((p) => Object.fromEntries(Object.entries(p).filter(([k, v]) => !(k === 'image' && v === DEFAULT_PLACES.find((d) => d.id === p.id)?.image))));
+  api('PUT', 'levels', { order: levelOrder, places }).catch((e) => flash('The level order was not saved: ' + e.message, true));
   renderSceneList();
   renderPanel();
 }
@@ -159,27 +195,41 @@ function moveLevel(dir) {
   levelOrder = list;
   saveLevels();
 }
-async function nextLevel() {
-  const next = levels()[levels().indexOf(scene.id) + 1];
-  if (!next) return;
+const nextLevel = () => goLevel(1);
+/** Plays the level `step` away in the order (1 the next, -1 the one before); in the game only an unlocked one. */
+async function goLevel(step) {
+  const id = levels()[levels().indexOf(scene.id) + step];
+  if (!id) return;
+  if (gameScreens) { await playCampaignLevel(id, false); return; }
   stopPlay();
-  await openScene(next);
-  if (scene.id === next) startPlay();
+  await openScene(id);
+  if (scene.id === id) startPlay();
 }
 
+let savingScene = false;
 async function saveScene() {
+  if (readOnly || savingScene) return;
   const isNew = !scene.id || !sceneList.some((s) => s.id === scene.id);
   if (!scene.id) scene.id = uniqueId(slug(scene.name) || 'scene', [...sceneList.map((s) => s.id), 'library', 'levels']);   // not a scene file
+  const id = scene.id;
+  const saved = snapshot();
+  savingScene = true;
+  renderSaveButton();
   try {
-    await api('PUT', 'scenes/' + scene.id, scene);
-    dirty = false;
+    await api('PUT', 'scenes/' + id, scene);
+    if (snapshot() === saved) dirty = false;
     sceneList = await api('GET', 'scenes');
-    if (isNew) addToLevels(scene.id);
+    if (isNew) addToLevels(id);
     renderSceneList();
-    try { localStorage.setItem('ak-editor-scene', scene.id); } catch { /* fine */ }
+    if (scene.id === id) {
+      try { localStorage.setItem('ak-editor-scene', id); } catch { /* fine */ }
+    }
     flash('Scene saved');
   } catch (e) {
     flash('Not saved: ' + e.message, true);
+  } finally {
+    savingScene = false;
+    renderSaveButton();
   }
 }
 
@@ -317,10 +367,14 @@ async function unzip(buf) {
   return out;
 }
 const LIBRARY_KINDS = ['items', 'backgrounds', 'characters', 'overlayItems'];
+function stringValues(data) {
+  const values = new Set();
+  JSON.stringify(data, (_key, value) => { if (typeof value === 'string') values.add(value); return value; });
+  return values;
+}
 /** The library entries a level names (placed things, background, characters, overlays, events), only those. */
 function usedLibrary(sc) {
-  const named = new Set();
-  JSON.stringify(sc, (k, v) => { if (typeof v === 'string') named.add(v); return v; });
+  const named = stringValues(sc);
   named.add(sc.kitten?.character || 'kitten');            // the character the player moves
   return Object.fromEntries(LIBRARY_KINDS.map((kind) => [kind, (library[kind] || []).filter((x) => named.has(x.id))]));
 }
@@ -419,11 +473,11 @@ function applyHud() {
   for (const [v, key] of [['--hud-bar', 'bar'], ['--hud-win', 'win'], ['--hud-fail', 'fail'], ['--hud-text', 'text']]) {
     if (u[key]) app.style.setProperty(v, u[key]); else app.style.removeProperty(v);
   }
-  // a button with a picture is only its picture; without, it is what the page had
+  // a button with a picture is only its picture; without, it is what the page had. The whole game has its own round buttons.
   for (const el of $$('[data-hud-btn]')) {
     const b = /** @type {HTMLElement & { _orig?: string }} */ (el);
     b._orig ??= b.innerHTML;
-    const pic = u[/** @type {string} */ (b.dataset.hudBtn)];
+    const pic = asGame ? null : u[/** @type {string} */ (b.dataset.hudBtn)];
     b.classList.toggle('hud-pic', !!pic);
     b.innerHTML = pic ? `<img src="${dataUrl(pic)}" alt="">` : b._orig;
   }
@@ -502,12 +556,22 @@ function starEl(st) {
   const pic = hudImg(st.includes('on') ? 'starOn' : 'starOff');
   return h('span', { class: 'st' + st }, pic || '★');
 }
-/** The success window's stars and bonuses. */
+/** The success window's stars come one after another (ms): the first after STAR_FIRST, then one every STAR_EACH. */
+const STAR_FIRST = 250;
+const STAR_EACH = 380;
+let starTimers = [];
+/** The success window's stars and bonuses: each star pops in, a won one with its chime. */
 function fillDone(won, total, bonus, bonuses) {
   const stars = $('[data-done-stars]');
   stars.innerHTML = '';
-  if (hud().starOn || hud().starOff) for (let i = 0; i < total; i++) stars.append(hudImg(i < won ? 'starOn' : 'starOff') || (i < won ? '★' : '☆'));
-  else stars.textContent = '★'.repeat(won) + '☆'.repeat(Math.max(0, total - won));
+  for (const t of starTimers) clearTimeout(t);
+  starTimers = [];
+  const pics = !!(hud().starOn || hud().starOff);
+  for (let i = 0; i < total; i++) {
+    const on = i < won;
+    stars.append(h('span', { class: 'ds' + (on ? ' on' : ''), style: `--i:${i}` }, (pics && hudImg(on ? 'starOn' : 'starOff')) || '★'));
+    if (on && mode === 'play') starTimers.push(setTimeout(() => sfx('star'), STAR_FIRST + i * STAR_EACH));
+  }
   const b = $('[data-done-bonus]');
   b.innerHTML = '';
   if (bonuses) b.append(hudImg('bonus') || '◆', ` ${bonus} от ${bonuses} бонуса`);
@@ -517,7 +581,7 @@ function fillDone(won, total, bonus, bonuses) {
 // The player (this editor's code, opened only to play), every level in its order, what they use from the library, the HUD
 // and every picture, all inside one file: it opens with a double click and plays offline. The levels as saved, except the
 // open one, which goes as it is now.
-const BUILD_MODULES = ['vendor/planck.mjs', 'shapes.js', 'play.js', 'vendor/icons.js', 'flow.js', 'help.js', 'tasks.js', 'audio.js', 'editor.js'];   // each after what it imports
+const BUILD_MODULES = ['vendor/planck.mjs', 'shapes.js', 'play.js', 'vendor/icons.js', 'flow.js', 'help.js', 'tasks.js', 'audio.js', 'campaign.js', 'map.js', 'start.js', 'living.js', 'editor.js'];   // each after what it imports
 const asDataUrl = (blob) => new Promise((done, fail) => { const fr = new FileReader(); fr.onload = () => done(/** @type {string} */ (fr.result)); fr.onerror = fail; fr.readAsDataURL(blob); });
 async function fetchOk(url) {
   const res = await fetch(url);
@@ -530,21 +594,52 @@ async function buildGame() {
   flash('Building the game…');
   const scenes = [];
   for (const id of ids) scenes.push(id === scene.id ? scene : await api('GET', 'scenes/' + id));
+  // the room and the lessons are scenes too, not levels: they are in the game but not in the order
+  for (const id of [ROOM_SCENE, ...LESSONS.map((l) => l.id)]) {
+    if (!ids.includes(id) && sceneList.some((s) => s.id === id)) scenes.push(id === scene.id ? scene : await api('GET', 'scenes/' + id));
+  }
   // what the levels use from the library, and the HUD
   const lib = { ...Object.fromEntries(LIBRARY_KINDS.map((kind) => [kind, []])), hud: library.hud || {} };
   for (const sc of scenes) {
     const used = usedLibrary(sc);
     for (const kind of LIBRARY_KINDS) for (const x of used[kind]) if (!lib[kind].includes(x)) lib[kind].push(x);
   }
+  for (const ch of library.characters) {
+    if (choosable(ch) && !lib.characters.includes(ch)) lib.characters.push(ch);
+  }
+  const referenced = stringValues(scenes);
+  for (const state of ['idle', 'run', 'walk-cycle', 'jump', 'tumble', 'crash', 'dizzy', 'sad', 'happy', ...Object.values(SPRITE_STATE)]) {
+    referenced.add(state);
+  }
+  // The player keeps every animation it can draw and every state named by a scene.
+  lib.characters = lib.characters.map((ch) => ({
+    ...ch,
+    states: ch.states.filter((state, index) => index === 0 || state.id === ch.defaultState || state.id === ch.talkState || referenced.has(state.id)),
+  }));
+  for (const item of [...ROOM_ITEMS.map((entry) => entry.item), ROOM_CHEST_ITEM]) {
+    const asset = library.items.find((entry) => entry.id === item);
+    if (asset && !lib.items.includes(asset)) lib.items.push(asset);
+  }
   const json = (data) => asDataUrl(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   /** @type {Record<string, string>} */
   const files = {
     'library.json': await json(lib),
-    'levels.json': await json({ order: ids }),
+    'levels.json': await json({ order: ids, places: levelPlaces }),
     'scenes.json': await json(scenes.map((sc) => ({ id: sc.id, name: sc.name }))),
   };
   for (const sc of scenes) files[sc.id + '.json'] = await json(sc);
-  for (const path of picturesIn({ lib, scenes })) files[path] = await asDataUrl(await (await fetchOk(dataUrl(path))).blob());
+  const pictures = new Set([
+    ...picturesIn({ lib, scenes }),
+    ...lib.backgrounds.map((background) => background.image).filter(Boolean),
+    ...levelPlaces.map((place) => place.image).filter(Boolean),
+    FISH_ART,
+    LASER_ART,
+    ...INTRO_ART,
+    WORLD_ART,
+    ...VALLEY_ART,
+    ...DEFAULT_PLACES.map((place) => place.image),
+  ]);
+  for (const path of pictures) files[path] = await asDataUrl(await (await fetchOk(dataUrl(path))).blob());
   /** @type {Record<string, string>} */
   const src = {};
   for (const m of BUILD_MODULES) src[m] = await (await fetchOk(m)).text();
@@ -590,6 +685,8 @@ function img(path) {
     const im = new Image();
     im.src = dataUrl(path);
     im.onload = () => { renderLibrary(); };
+    let left = 4;                                      // a picture that did not come is asked for again
+    im.onerror = () => { if (left-- > 0) setTimeout(() => { im.src = dataUrl(path); }, 600); };
     images.set(path, im);
   }
   const im = images.get(path);
@@ -598,7 +695,9 @@ function img(path) {
 async function loadImage(path) {
   img(path);
   const im = images.get(path);
-  if (!im.complete || !im.naturalWidth) await im.decode();
+  for (let i = 0; !im.complete || !im.naturalWidth; i++) {
+    try { await im.decode(); } catch (e) { if (i === 4) throw e; await new Promise((done) => { setTimeout(done, 700); }); }
+  }
   return im;
 }
 const alphaCache = new Map();
@@ -713,7 +812,7 @@ function renderStatus() {
 }
 /** Save is active only when there is something to save: a change, or a scene not saved yet. */
 function renderSaveButton() {
-  $('[data-act=save]').disabled = readOnly || !(dirty || !sceneList.some((s) => s.id === scene.id));
+  $('[data-act=save]').disabled = readOnly || savingScene || !(dirty || !sceneList.some((s) => s.id === scene.id));
 }
 
 // ---------------------------------------------------------------- the File menu
@@ -1149,6 +1248,9 @@ function scenePanel(box) {
     ...backgroundSection(),
     field('Colour behind the background', s.color, (v) => change('color', () => { s.color = v; }), { kind: 'text' }),
     h('hr'),
+    h('h4', {}, 'Light'),
+    field('Evening', !!s.evening, (v) => change('evening', () => { if (v) s.evening = true; else delete s.evening; }), { kind: 'check', tip: 'It is getting dark: only the lamps, the fire, the window and a little light around the kitten. By day the sun falls in through the windows.' }),
+    h('hr'),
     h('h4', {}, 'Physics'),
     field('Gravity', s.gravity, (v) => change('gravity', () => { s.gravity = v; }), { tip: 'How hard everything falls in this scene. 14 is usual; less: everything falls slowly and the kitten jumps higher; more: everything falls heavy and fast.', kind: 'range', min: 2, max: 30, step: 0.5, suffix: ' m/s²' }),
     h('div', { class: 'field' }, h('span', {}, 'Solid scene edges'),
@@ -1179,9 +1281,16 @@ function levelSection() {
             btn('arrow-down', 'Later', 1, i === n - 1),
             btn('arrow-down-to-line', 'Last', Infinity, i === n - 1),
             h('button', { type: 'button', title: 'Take it out of the order (the scene stays)', onclick: () => moveLevel(null) }, 'Remove'))),
-    n ? h('ol', { class: 'level-list' }, ...list.map((id) => h('li', { class: id === scene.id ? 'on' : '' },
-      h('button', { type: 'button', class: 'link', onclick: () => id !== scene.id && openScene(id) }, sceneList.find((x) => x.id === id)?.name)))) : null,
-    h('p', { class: 'hint' }, 'After "Браво!" the "Следващо ниво" (next level) button opens and starts the next one in this order.'));
+    // the place it is in (the house, the yard, …): the game's map goes through the places, with their levels on the road
+    i >= 0 ? field('Place', placeMap().get(scene.id) || '', (v) => setLevelPlace(scene.id, v), { kind: 'select', options: levelPlaces.map((pl) => [pl.id, pl.name]),
+      tip: 'Where this level is on the game\'s map. A level not set follows the one before it.' }) : null,
+    n ? h('div', { class: 'level-places' }, ...levelPlaces.map((pl) => {
+      const own = list.filter((id) => placeMap().get(id) === pl.id);
+      return h('div', {}, h('h4', {}, pl.name, h('small', {}, own.length ? ` · ${own.length}` : ' · no levels yet')),
+        own.length ? h('ol', { class: 'level-list', start: String(list.indexOf(own[0]) + 1) }, ...own.map((id) => h('li', { class: id === scene.id ? 'on' : '' },
+          h('button', { type: 'button', class: 'link', onclick: () => id !== scene.id && openScene(id) }, sceneList.find((x) => x.id === id)?.name)))) : null);
+    })) : null,
+    h('p', { class: 'hint' }, 'After "Браво!" the "Следващо ниво" (next level) button opens and starts the next one in this order. The places come in their order; a place opens when the levels before it are passed.'));
 }
 
 function placedPanel(p) {
@@ -1378,7 +1487,18 @@ const controlKind = (kind) => CONTROL_KINDS.find((c) => c.kind === kind);
 const NEW_CONTROL = { paw: { tasks: true }, keys: { jumpKey: ' ', jumpAngle: 60 }, laser: { reach: true, showPoint: true } };
 /** The scene's controls; a scene from before controls has the paw, answering the tasks. */
 const controlsOf = (s = scene) => s.controls || [{ id: 'paw', kind: 'paw', tasks: true }];
-const controlOf = (kind) => controlsOf().find((c) => c.kind === kind) || null;
+/**
+ * The control of this kind while playing. In the game (not the editor) the player has only the paw, and it answers the
+ * tasks; the arrow keys and the laser are for trying a scene in the editor. Free play has every control.
+ */
+function controlOf(kind) {
+  // the room: the paw, the arrow keys on a computer, and the laser once it is bought
+  if (room) return kind === 'laser' && !campaignProgress.owned('laser') ? null : { kind, ...NEW_CONTROL[kind], tasks: false };
+  if (freePlay) return { kind, ...NEW_CONTROL[kind] };
+  const own = controlsOf().find((c) => c.kind === kind) || null;
+  if (!playerOnly) return own;
+  return kind === 'paw' ? { id: 'paw', ...own, kind: 'paw', tasks: true } : null;
+}
 /** The scene's own control by id (the scene gets its own list first, if it had the default). */
 function ownControl(id) {
   scene.controls ||= controlsOf().map((c) => ({ ...c }));
@@ -1825,7 +1945,7 @@ function drawZones() {
     const t = zoneTab(z);
     ctx.fillStyle = picked ? '#4b32ff' : 'rgba(75,50,255,.8)';
     ctx.fillRect(t.x, t.y, t.w, t.h);
-    ctx.font = `600 ${11 / T.z}px Inter, system-ui, sans-serif`;
+    ctx.font = `600 ${11 / T.z}px system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff';
     ctx.fillText(`Depth · far ${z.far}× → near ${z.near}×`, t.x + 6 / T.z, t.y + t.h / 2);
@@ -2000,6 +2120,62 @@ const KITTEN_W = 80.9;
 /** The character the player moves: the scene's, else "kitten", else the first controllable one. */
 function playerChar() {
   return library.characters.find((c) => c.id === (scene.kitten.character || 'kitten')) || library.characters.find((c) => c.controllable) || null;
+}
+/** A character the child can choose as their kitten on the start screen: controllable, unless told not to offer it. */
+const choosable = (ch) => !!ch.controllable && ch.choose !== false;
+/** The character drawn for the player: in the game the child's own kitten, as big as the level's and with its jump and body. */
+function heroChar(pc) {
+  const own = gameScreens && ownKitten && pc && library.characters.find((c) => c.id === ownKitten && choosable(c));
+  return own && own !== pc ? { ...own, size: pc.size, jump: pc.jump, weight: pc.weight, bounce: pc.bounce, friction: pc.friction } : pc;
+}
+function campaignLevels() {
+  return levels().map((id, index, ids) => ({
+    id,
+    n: index + 1,
+    name: (sceneList.find((x) => x.id === id)?.name || '').replace(/^\d+\.\s*/, ''),
+    stars: campaignProgress.stars(id),
+    unlocked: index === 0 || campaignProgress.stars(id) > 0 || campaignProgress.stars(ids[index - 1]) > 0,
+  }));
+}
+/** The places for the game's map: each with its levels, its stars, and open when its first level is. */
+function campaignPlaces() {
+  const all = campaignLevels();
+  const map = placeMap();
+  return levelPlaces.map((saved) => {
+    // levels.json says the name, the levels and, if it has one, a picture of its own
+    const known = DEFAULT_PLACES.find((d) => d.id === saved.id);
+    const own = all.filter((l) => map.get(l.id) === saved.id);
+    return { id: saved.id, name: saved.name, image: dataUrl(saved.image || known?.image || DEFAULT_PLACES[1].image), levels: own,
+      unlocked: !!own[0]?.unlocked, stars: own.reduce((s, l) => s + l.stars, 0), max: 3 * own.length };
+  });
+}
+async function playCampaignLevel(id, free) {
+  const level = campaignLevels().find((entry) => entry.id === id);
+  if (!level?.unlocked || (free && level.stars !== 3)) return false;
+  if (mode === 'play') stopPlay();
+  if (scene.id !== id) await openScene(id);
+  if (scene.id !== id) return false;
+  await picturesReady();
+  startPlay(free);
+  return mode === 'play';
+}
+/** The open scene's pictures are loaded (or it took too long), so a level does not open half drawn. */
+function picturesReady(ms = 5000) {
+  // not the characters' hundreds of frames: they come as they are needed
+  const { items, backgrounds } = usedLibrary(scene);
+  const hero = heroChar(playerChar());
+  const seen = [hero, ...scene.characters.map(charOf)].filter(Boolean).flatMap((ch) => [...(stateOf(ch, 'idle')?.frames || []), ...(ch === hero ? stateOf(ch, 'jump')?.frames || [] : [])]);
+  const all = [...new Set([...picturesIn({ items, backgrounds, scene, hud: hud() }), ...seen])].map((path) => loadImage(path).catch(() => null));
+  return Promise.race([Promise.all(all), new Promise((done) => { setTimeout(done, ms); })]);
+}
+/** A lesson from the room: like a level, without stars; when it is done, the room opens again (finishLevel). */
+async function playLesson(id) {
+  if (mode === 'play') stopPlay();
+  if (scene.id !== id) await openScene(id);
+  if (scene.id !== id) return false;
+  await picturesReady();
+  startPlay();
+  return mode === 'play';
 }
 /** The player's size against the kitten's: its character's width, then this scene's size. */
 const playerSize = () => ((playerChar()?.size || KITTEN_W) / KITTEN_W) * (scene.kitten.size || 1);
@@ -2580,7 +2756,7 @@ function openOverlayEditor(item, isNew = false) {
       }
     } else {
       g.fillStyle = '#8a8ca0';
-      g.font = '14px Inter, system-ui, sans-serif';
+      g.font = '14px system-ui, sans-serif';
       g.textAlign = 'center';
       g.fillText('Pick a picture on the right', cw / 2, ch / 2);
       g.textAlign = 'start';
@@ -2680,31 +2856,59 @@ function wrapText(text, max) {
   return lines;
 }
 /** The lines being said: a bubble over the speaker's head (in the scene or the overlays), the narrator's at the top. */
+/**
+ * In the whole game the lines are on a card at the top, always in the same place, with the speaker's face: a speaker off the
+ * screen is still seen, and nothing in the scene is covered. A line that is not a question goes away with the next jump.
+ */
+let sayCard = null;
+let sayShown = '';
+function renderSay() {
+  if (sim?.kitten?.jump && !taskRun) bubbles = bubbles.filter((b) => playTime - (b.at || 0) < 1.2);
+  const b = room || $('.done:not([hidden])') ? null : bubbles[bubbles.length - 1];
+  const key = b ? b.who + b.text + (b.mood || '') : '';
+  if (key === sayShown) return;
+  sayShown = key;
+  sayCard?.remove();
+  sayCard = null;
+  if (!b) return;
+  const speaker = b.who === NARRATOR ? null : speakerById(b.who);
+  const ch = speaker && charOf(speaker);
+  const face = ch && stateOf(ch, 'idle')?.frames[0];
+  sayCard = h('button', { type: 'button', class: `game-say ${b.mood || ''}`, title: 'Скрий', onclick: () => { bubbles = []; } },
+    face ? h('span', { class: 'game-say-face' }, h('img', { src: dataUrl(face), alt: '' })) : null, h('span', {}, b.text));
+  $('[data-stage]').append(sayCard);
+}
 function drawBubbles(ox, oy, sw, sh) {
+  if (asGame) { renderSay(); return; }
   const pad = 14;
   const lh = 27;
+  // in the game the buttons are at the top: the lines stay under them, and off the screen's round edges
+  const head = playerOnly ? (62 * sh) / PHONE.h : 8;
+  const edge = playerOnly ? 18 : 8;
   for (const b of bubbles) {
     const a = b.who === NARRATOR ? null : speakerById(b.who);
     const inOverlays = !!a && (scene.overlays || []).includes(a);
     let top = null;                                       // the point over the speaker's head
     let bottom = null;                                    // ... and under its feet, if there is no room above
+    let left = 0;                                         // its left side: the line stands there when it does not fit above
     if (a && !hiddenIds.has(a.id)) {
-      if (inOverlays) { const cb = overlayCharBox(a); if (cb) { top = { x: ox + cb.x + cb.w / 2, y: oy + cb.y }; bottom = { x: top.x, y: oy + cb.y + cb.h }; } }
-      else { const box = actorBox(a); if (box) { const cx = (box.x0 + box.x1) / 2; top = { x: cx, y: box.y0 }; bottom = { x: cx, y: box.y1 }; } }
+      if (inOverlays) { const cb = overlayCharBox(a); if (cb) { top = { x: ox + cb.x + cb.w / 2, y: oy + cb.y }; bottom = { x: top.x, y: oy + cb.y + cb.h }; left = ox + cb.x; } }
+      else { const box = actorBox(a); if (box) { const cx = (box.x0 + box.x1) / 2; top = { x: cx, y: box.y0 }; bottom = { x: cx, y: box.y1 }; left = box.x0; } }
     }
     ctx.save();
-    ctx.font = '600 21px Inter, system-ui, sans-serif';
+    ctx.font = '600 21px system-ui, sans-serif';
     const lines = wrapText(b.text, 340);
     const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + pad * 2;
     const hh = lines.length * lh + pad * 2 - 6;
     let x;
     let y;
-    let tail = 0;                                         // 1: tail down to the head, -1: tail up to the feet
+    let tail = 0;                                         // 1: tail down to the head, -1: tail up to the feet, 2: tail right to the speaker
     if (!top) { x = ox + sw / 2 - w / 2; y = oy + 64; }
-    else if (top.y - 18 - hh >= oy + 8) { x = top.x - w / 2; y = top.y - 18 - hh; tail = 1; }
+    else if (top.y - 18 - hh >= oy + head) { x = top.x - w / 2; y = top.y - 18 - hh; tail = 1; }
+    else if (Math.min(left, ox + sw - edge) - 20 - w >= ox + sw * 0.3) { x = Math.min(left, ox + sw - edge) - 20 - w; y = top.y; tail = 2; }
     else { x = bottom.x - w / 2; y = bottom.y + 18; tail = -1; }
-    x = clamp(x, ox + 8, ox + sw - 8 - w);
-    y = clamp(y, oy + 8, oy + sh - 8 - hh);
+    x = clamp(x, ox + edge, ox + sw - edge - w);
+    y = clamp(y, oy + head, oy + sh - 8 - hh);
     b.box = { x, y, w, h: hh };                          // where it is, for a click that hides it
     ctx.fillStyle = top ? '#ffffff' : '#fff6d8';
     ctx.strokeStyle = top ? '#2b2050' : '#c99a2e';
@@ -2713,7 +2917,19 @@ function drawBubbles(ox, oy, sw, sh) {
     ctx.roundRect(x, y, w, hh, 16);
     ctx.fill();
     ctx.stroke();
-    if (tail) {
+    if (tail === 2) {
+      const ty = y + hh / 2;
+      ctx.beginPath();
+      ctx.moveTo(x + w - 1.5, ty - 10);
+      ctx.lineTo(x + w + 13, ty);
+      ctx.lineTo(x + w - 1.5, ty + 10);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x + w, ty - 10);
+      ctx.lineTo(x + w + 14, ty);
+      ctx.lineTo(x + w, ty + 10);
+      ctx.stroke();
+    } else if (tail) {
       const tx = clamp((tail > 0 ? top : bottom).x, x + 20, x + w - 20);
       const ty = tail > 0 ? y + hh : y;
       ctx.beginPath();
@@ -3382,6 +3598,8 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 
+// in the room a finger the browser takes back (a system gesture) ends what it was doing there
+canvas.addEventListener('pointercancel', (e) => { if (mode === 'play' && room) { if (roomDrag) roomPointerUp(e); else roomFingers.delete(e.pointerId); } });
 canvas.addEventListener('pointerup', (e) => {
   if (mode === 'play') return playPointerUp(e);
   if (draft) draft.down = false;
@@ -3521,6 +3739,13 @@ function stepSettle(dt) {
 // ---------------------------------------------------------------- play
 /** @type {null | ReturnType<typeof buildWorld>} */
 let sim = null;
+let freePlay = false;
+let taskMistakes = 0;
+/** Free jumps in this try that landed on no goal (a lesson then shows the way). */
+let flowMisses = 0;
+/** The game's tasks done in this try: together with the goals they are the level's steps. */
+let tasksDone = 0;
+const touchedThings = new Set();
 const cam = { x: 0, y: 0, w: CAMERA.w, h: CAMERA.h, follow: false, free: false };   // free: moved by hand while playing
 /** @type {null | { x: number, y: number }} */
 let aim = null;
@@ -3535,6 +3760,8 @@ let flow = null;
 let playStates = new Map();
 /** @type {{ who: string, text: string, box?: { x: number, y: number, w: number, h: number } }[]} */
 let bubbles = [];
+/** How the last answer was ('right' or 'wrong'), for the line that comes next. */
+let sayMood = '';
 /** who → the last line it said (a click on the character shows it again) */
 let lastSaid = new Map();
 /** ids of things and characters hidden in play */
@@ -3564,9 +3791,13 @@ function startFlow() {
   playStates = new Map();
   bubbles = [];
   lastSaid = new Map();
+  taskRun = null;
+  taskJumpNow = null;
+  flow = null;
   hiddenIds = new Set([...scene.placed, ...speakers(), ...(scene.overlays || [])].filter((x) => x.hidden).map((x) => x.id));
   for (const e of sim?.bodies || []) if (hiddenIds.has(e.placed.id)) e.body.setActive(false);
   for (const k of sim?.kittens || []) if (k.actor && hiddenIds.has(k.actor)) k.body.setActive(false);
+  if (freePlay) return;
   const s = sim;
   flow = createRunner(scene.flow || newFlow(), {
     stars: () => s?.kitten?.won.size || 0,
@@ -3575,8 +3806,6 @@ function startFlow() {
     won: (id) => !!s?.kitten?.won.has(id),
     kitten: () => s?.kitten?.key,
   });
-  taskRun = null;
-  taskJumpNow = null;
   flow.start();
   runFlow();
   // without a "tasks" box in the events, the tasks start with the level
@@ -3598,8 +3827,10 @@ function runTasks() {
   for (const o of outs) {
     if (o.type === 'act') act(o.who, o.state, o.args);
     else if (o.type === 'jump') taskJumpNow = { place: o.place, angle: o.angle, range: o.range, at: playTime + 0.6, started: false };
-    else if (o.type === 'done') { taskRun = null; flow?.handle({ type: 'tasksDone' }); runFlow(); return; }
+    else if (o.type === 'done') { taskRun = null; tasksDone = scene.tasks.length; renderStars(); flow?.handle({ type: 'tasksDone' }); runFlow(); return; }
   }
+  tasksDone = Math.max(0, taskRun.index);
+  renderStars();
 }
 /** A right answer's jump: a moment after the line, from where the kitten is to the place; then the next task. */
 function stepTasks() {
@@ -3646,7 +3877,8 @@ function act(whoId, state, args) {
   if (!text) return;
   const secs = sayTime(text);
   bubbles = bubbles.filter((b) => b.who !== who);
-  bubbles.push({ who, text });
+  bubbles.push({ who, text, mood: sayMood, at: playTime });
+  sayMood = '';
   lastSaid.set(who, text);
   sfx('say');
   const ch = a && charOf(a);
@@ -3669,15 +3901,31 @@ function playStateOf(a) {
   return ps ? { state: ps.state, t: time - ps.t0 } : { state: a.state, t: time };
 }
 function finishLevel() {
-  if (!sim || sim.done) return;
+  if (!sim || sim.done || freePlay) return;
   sim.done = true;
-  setTimeout(() => sim?.done && showDone(), 900);
+  const finished = sim;
+  if (gameScreens && isLesson(scene.id)) {
+    const at = LESSONS.findIndex((l) => l.id === scene.id);
+    campaignProgress.learn(scene.id);
+    sfx('win');
+    const p = sim.kitten.pos();
+    burst('star', p.x, p.y - 30, 14);
+    setTimeout(() => { if (sim === finished) gameScreens?.openRoom({ hello: LESSONS[at + 1] ? `Браво! Научи „${LESSONS[at].label}“.` : 'Браво! Сега към картата.', opened: LESSONS[at + 1] ? 'lessons' : '' }); }, 1500);
+    return;
+  }
+  const { total } = sim.stars;
+  const won = sim.kitten.won.size;
+  const goalStars = total ? Math.floor(3 * won / total) : 3;
+  const earned = Math.max(1, goalStars - Math.min(2, taskMistakes));
+  if (gameScreens) campaignProgress.complete(scene.id, earned);
+  setTimeout(() => { if (sim === finished) showDone(earned); }, 900);
 }
 /** "Level failed" in the events: the fail window. */
 function failLevel() {
-  if (!sim || sim.done) return;
+  if (!sim || sim.done || freePlay) return;
   sim.done = true;
-  setTimeout(() => { if (!sim?.done) return; sfx('fail'); $('[data-fail]').hidden = false; }, 900);
+  const failed = sim;
+  setTimeout(() => { if (sim !== failed) return; sfx('fail'); $('[data-fail]').hidden = false; }, 900);
 }
 // "the kitten comes near": the zones the flow waits for now, and which of them the kitten is in
 let nearInside = new Set();
@@ -3730,7 +3978,7 @@ function drawNearZones() {
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = `${12 / T.z}px Inter, system-ui, sans-serif`;
+    ctx.font = `${12 / T.z}px system-ui, sans-serif`;
     ctx.fillStyle = 'rgba(75,50,255,.9)';
     ctx.textAlign = 'center';
     ctx.fillText('kitten comes near', t.x, t.y - (e.r ?? NEAR_R) - 6 / T.z);
@@ -3755,22 +4003,55 @@ function stepFlow(dt, events) {
   }
 }
 
-function startPlay() {
+function startPlay(free = false) {
   if (mode === 'play') return;
   if (space !== 'scene') showSpace('scene');
   stopSettle();
   if (draft) finishDraft();
-  if (!buildLevel()) return;
+  freePlay = free;
+  if (!buildLevel()) { freePlay = false; return; }
   mode = 'play';
+  pawAngle = PAW_START;
   $('[data-app]').classList.add('playing');
+  renderCoins();
   renderSoundButton();
   startMusic(scene.id);
+  startIntroPan();
   setPlayButton(true);
   help.textContent = 'Playing: drag the paw along the arc on the left (big angles at the top, small at the bottom) and let go: the kitten jumps. Clicking the kitten pets it. P or Esc stops.';
 }
+/** A level wider than the screen starts at its last goal and glides to the kitten, so the child sees where to go; a touch ends it. */
+let introPan = null;
+function startIntroPan() {
+  introPan = null;
+  const k = sim?.kitten;
+  if (!asGame || freePlay || room || !k?.goals.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const last = scene.placed.find((p) => p.id === k.goals[k.goals.length - 1]);
+  if (!last || last.x < cam.x + cam.w - 40) return;
+  introPan = { from: clamp(last.x - cam.w / 2, 0, Math.max(0, scene.w - cam.w)), to: cam.x, t0: playTime };
+}
+function stepIntroPan() {
+  if (!introPan) return false;
+  const f = clamp((playTime - introPan.t0 - 0.9) / 1.7, 0, 1);
+  cam.x = introPan.from + (introPan.to - introPan.from) * (f * f * (3 - 2 * f));
+  if (f === 1) introPan = null;
+  return true;
+}
+function endIntroPan() {
+  if (!introPan) return;
+  cam.x = introPan.to;
+  introPan = null;
+}
 function stopPlay() {
   if (mode !== 'play') return;
+  introPan = null;
+  pull = null;
+  aim = null;
+  closeRoom();
   sim = null;
+  freePlay = false;
+  renderCoins();
+  keysHeld.left = keysHeld.right = false;
   taskRun = null;
   taskJumpNow = null;
   playPan = null;
@@ -3793,6 +4074,7 @@ function setPlayButton(on) {
 }
 /** The level from the start: the world built again (broken things whole, stars not won), the camera on its frame. */
 function buildLevel() {
+  resetSoft();
   const pc = playerChar();
   // the controllable characters in the scene are kittens too: at their feet, their body's middle a radius up
   const actors = [...playingActors(), ...npcActors()];
@@ -3805,10 +4087,15 @@ function buildLevel() {
   // each kitten knows its character and its size in this scene, for drawing it and for its jump
   sim.kittens.forEach((k, i) => {
     const a = i ? actors[i - 1] : null;
-    Object.assign(k, { ch: a ? charOf(a) : pc, drawScale: a ? a.scale || 1 : scene.kitten.size || 1, actor: a?.id || null, key: a ? a.id : '@start' });
+    Object.assign(k, { ch: a ? charOf(a) : heroChar(pc), drawScale: a ? a.scale || 1 : scene.kitten.size || 1, actor: a?.id || null, key: a ? a.id : '@start' });
     if (a?.flip) k.face = -1;
   });
   activeKitten = 0;
+  taskMistakes = 0;
+  flowMisses = 0;
+  tasksDone = 0;
+  lessonStep = { key: '', t0: 0, mistakes: 0 };
+  touchedThings.clear();
   renderPlayers();
   bits = [];
   aim = null;
@@ -3824,15 +4111,19 @@ function restartKitten() {
 }
 /** The level's stats at the top while playing: the stars won out of all (★★☆) and how many finish it. */
 function renderStars() {
-  const { total, need } = sim?.stars || { total: 0, need: 0 };
+  const goals = sim?.stars || { total: 0, need: 0 };
+  // in the game every task is a step too, so the child sees how much is left
+  const tasks = asGame && !scene.lesson ? (scene.tasks || []).length : 0;
+  const total = goals.total + tasks;
+  const need = goals.need + tasks;
   const bonuses = sim?.bonuses || 0;
-  $('[data-stats]').hidden = !total && !bonuses;
+  $('[data-stats]').hidden = freePlay || (!total && !bonuses);
   $('[data-stats-bonus]').hidden = !bonuses;
   $('[data-stats-bonus-text]').textContent = `${sim?.kitten?.bonus.size || 0} / ${bonuses}`;
   $('[data-stats-main]').hidden = !total;
   if (!total) return;
   const k = sim.kitten;
-  const won = k.won.size;
+  const won = k.won.size + (tasks ? tasksDone : 0);
   const cur = k.current();
   const box = $('[data-stats-stars]');
   box.innerHTML = '';
@@ -3840,19 +4131,37 @@ function renderStars() {
   const states = k.inOrder
     ? k.goals.map((id) => (k.won.has(id) ? ' on' : k.lost.has(id) ? ' lost' : id === cur ? ' now' : ''))
     : k.goals.map((_, i) => (i < won ? ' on' : ''));
+  if (tasks) states.unshift(...Array.from({ length: tasks }, (_, i) => (i < tasksDone ? ' on' : i === tasksDone ? ' now' : '')));
   states.forEach((st, i) => { const el = starEl(st); if (i === need - 1 && need < total) el.classList.add('need'); box.append(el); });
   $('[data-stars]').textContent = `${won} / ${total}` + (need < total ? ` · нужни ${need}` : '');
 }
-function showDone() {
+function showDone(earned) {
   sfx('win');
   const { total } = sim.stars;
   const won = sim.kitten.won.size;
-  fillDone(won, total, sim.kitten.bonus.size, sim.bonuses);
-  const next = levels()[levels().indexOf(scene.id) + 1];
+  const at = levels().indexOf(scene.id);
+  const next = levels()[at + 1];
+  const prev = at > 0 ? levels()[at - 1] : null;
+  const nameOf = (id) => sceneList.find((s) => s.id === id)?.name || '';
+  if (gameScreens) {
+    // the game: three stars open free play (stay and play); fewer, a try again
+    fillDone(earned, 3, sim.kitten.bonus.size, sim.bonuses);
+    $('[data-act=free]').hidden = campaignProgress.stars(scene.id) < 3;
+    $('[data-done] [data-act=restart]').hidden = earned >= 3;
+    const prevBtn = $('[data-done] [data-act=prev]');
+    prevBtn.hidden = !prev;
+    if (prev) prevBtn.title = nameOf(prev);
+  } else fillDone(won, total, sim.kitten.bonus.size, sim.bonuses);
   const nextBtn = $('[data-act=next]');
   nextBtn.hidden = !next;
-  if (next) nextBtn.title = sceneList.find((s) => s.id === next)?.name || '';
+  if (next) nextBtn.title = nameOf(next);
+  $('[data-act=keep]').hidden = playerOnly;   // in the game, moving freely is "Свободна игра", after 3 stars
   $('[data-done]').hidden = false;
+}
+function renderCoins() {
+  const chip = $('[data-game-coins]');
+  chip.hidden = !freePlay || !!room;
+  chip.replaceChildren('Свободна игра · ', h('img', { class: 'gs-fish', src: dataUrl(FISH_ART), alt: 'рибки' }), ` ${campaignProgress.coins()}`);
 }
 function clampCam() {
   const fit = (pos, size, world) => (world <= size ? (world - size) / 2 : clamp(pos, 0, world - size));
@@ -3863,9 +4172,10 @@ function clampCam() {
 /** In phone points: the arc runs from the top of the screen to the bottom and bulges this far in (flat, so it takes little of the
  * screen), the whole control moved right by `shift`; the paw travels this far up and down from the middle (inside the round
  * corners); the paw's radius. */
-const PAW = { reach: 40, shift: 20, travel: 150, knob: 39, thin: 6, thick: 36 };
-/** Where the paw stays between jumps (degrees). */
-let pawAngle = 45;
+const PAW = { reach: 40, shift: 36, travel: 150, knob: 39, thin: 6, thick: 36 };
+/** Where the paw stays between jumps (degrees). A level starts with it here: above the kitten, not over it, and no task's answer. */
+const PAW_START = 75;
+let pawAngle = PAW_START;
 /** How fast the kitten jumps (m/s): the player sets only the angle, the level sets the strength. */
 function jumpSpeed() { return (sim?.kitten?.ch || playerChar())?.jump ?? scene.jumpSpeed ?? 9; }
 /** The arc in canvas CSS pixels: its centre and radius, the largest turn either way (radians) and CSS pixels per phone point. */
@@ -3919,6 +4229,7 @@ function drawPaw(dpr) {
   fade.addColorStop(1, 'rgba(255,255,255,.06)');
   ctx.fillStyle = fade;
   ctx.fill();
+  drawLessonArc(p, s, k);
   const pawPic = img(hud().paw);
   if (pawPic) {
     const w = r * 2.2;
@@ -3977,13 +4288,139 @@ function drawPaw(dpr) {
   for (const [dx, dy] of [[-11, -4], [-4.2, -11.5], [4.2, -11.5], [11, -4]]) blob(x + dx * u, y + dy * u, 3.7 * u, 4.6 * u, dx / 30);
   ctx.restore();
 }
+// ---------------------------------------------------------------- lessons: the move is shown on the paw's arc
+// scene.lesson: { hand: 'now' (the move is shown at once) | 'late' (after a wrong try or a while), marks: the degrees along the arc }
+const LESSON_LATE = 7;                                // seconds before 'late' helps by itself
+/** The step the hand is for: when it began and the mistakes until then. */
+let lessonStep = { key: '', t0: 0, mistakes: 0 };
+/** The angles that are right now: a task's, or the ones that land on the goal the events wait for. Null: nothing to show. */
+function lessonAngles() {
+  const k = sim?.kitten;
+  if (!(scene.lesson || asGame) || !k || room || freePlay || sim.done) return null;
+  if (taskRun) return taskRun.phase === 'answer' ? { key: 't' + taskRun.index, range: angleRange(taskRun.task.cond) } : null;
+  const goal = flow?.waiting?.branches.find((b) => b.event?.kind === 'goal')?.event.id || k.current?.();
+  const e = goal && sim.bodies.find((x) => x.placed.id === goal);
+  if (!e || k.jump) return null;
+  // the angle whose jump, always this strong, comes down in the middle of the goal; too far: the longest jump that way
+  const p = k.pos();
+  const at = e.body.getPosition();
+  const dx = at.x - p.x / PPM;
+  const it = itemOf(e.placed);
+  const up = (p.y + k.R) / PPM - at.y + (it.h * itemScale(it, e.placed).ky) / 2 / PPM;
+  const g = scene.gravity ?? 14;
+  const v2 = jumpSpeed() ** 2;
+  const root = v2 * v2 - g * (g * dx * dx + 2 * up * v2);
+  const a = root < 0 ? 45 : deg(Math.atan((v2 + Math.sqrt(root)) / (g * Math.max(0.05, Math.abs(dx)))));
+  const angle = dx < 0 ? 180 - a : a;
+  return { key: goal, range: [angle - 6, angle + 6] };
+}
+/** What the lesson shows now: the right angles, or null. */
+function lessonHelp() {
+  const right = lessonAngles();
+  if (!right) return null;
+  if (lessonStep.key !== right.key) lessonStep = { key: right.key, t0: time, mistakes: taskMistakes + flowMisses };
+  const tries = taskMistakes + flowMisses - lessonStep.mistakes;
+  if (!scene.lesson) return tries >= (taskRun ? 2 : 3) ? right.range : null;      // a level: only when the child is stuck
+  if (scene.lesson.hand === 'late' && taskMistakes + flowMisses === lessonStep.mistakes && time - lessonStep.t0 < LESSON_LATE) return null;
+  return right.range;
+}
+/** On the arc, under the paw: the part with the right angles in orange, and the degrees along it. */
+function drawLessonArc(p, s, k) {
+  if (!(scene.lesson || asGame) || room) return;
+  const phi = (angle) => -(angle / 90 - 1) * p.max;   // on the canvas y goes down
+  const range = lessonHelp();
+  if (range) {
+    ctx.save();
+    ctx.shadowColor = 'transparent';
+    ctx.beginPath();
+    ctx.arc(s(p.cx), s(p.cy), s(p.r), phi(range[1]), phi(range[0]));
+    ctx.lineCap = 'round';
+    ctx.lineWidth = (15 + 2 * Math.sin(time * 4)) * k;
+    ctx.strokeStyle = goColour();
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (!scene.lesson?.marks) return;
+  const now = aim ? aim.angle : null;
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const label = (angle, text, size, dark) => {
+    const q = pawAt(angle);
+    ctx.font = `800 ${size * k}px system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 14 * k;
+    const x = s(q.x) + (PAW.knob + 8) * k;
+    const y = clamp(s(q.y), s(p.cy) - (PHONE.h / 2 - 18) * k, s(p.cy) + (PHONE.h / 2 - 18) * k);
+    ctx.beginPath();
+    ctx.roundRect(x, y - size * 0.8 * k, w, size * 1.6 * k, size * 0.8 * k);
+    ctx.fillStyle = dark ? goColour() : 'rgba(255,253,248,.92)';
+    ctx.fill();
+    ctx.fillStyle = dark ? '#fff' : '#583914';
+    ctx.fillText(text, x + w / 2, y + size * 0.05 * k);
+  };
+  for (const a of [0, 45, 90, 135, 180]) if (now === null || Math.abs(a - now) > 18) label(a, a + '°', 14, false);
+  if (now !== null) label(now, now + '°', 24, true);
+  ctx.restore();
+}
+/** A hand that takes the paw, drags it to the right angle and lets go, over and over, until the child takes the paw. */
+function drawLessonHand(dpr) {
+  if (aim) return;
+  const range = lessonHelp();
+  if (!range) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const t = calm ? 1.7 : (time - lessonStep.t0) % 2.9;
+  const go = clamp((t - 0.5) / 1, 0, 1);
+  const eased = go * go * (3 - 2 * go);
+  const goal = (range[0] + range[1]) / 2;
+  const q = pawAt(pawAngle + (goal - pawAngle) * eased);
+  const alpha = Math.min(clamp(t / 0.3, 0, 1), clamp((2.4 - t) / 0.4, 0, 1));
+  if (alpha <= 0) return;
+  const k = q.k * dpr;
+  const press = t < 0.35 ? 1.25 - 0.25 * (t / 0.35) : t > 1.9 ? 1 + 0.25 * clamp((t - 1.9) / 0.3, 0, 1) : 1;
+  const x = q.x * dpr;
+  const y = q.y * dpr;
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.55;
+  const pic = img(hud().paw);
+  if (pic && go > 0) { const w = PAW.knob * k * 2.2; const hh = (w * pic.naturalHeight) / pic.naturalWidth; ctx.drawImage(pic, x - w / 2, y - hh / 2, w, hh); }
+  ctx.globalAlpha = alpha;
+  // the hand (Lucide's pointer, its finger's tip at 8, 2): white with a dark edge
+  ctx.translate(x + 4 * k, y + 2 * k);
+  ctx.scale(2.6 * k * press, 2.6 * k * press);
+  ctx.translate(-8, -2);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(40,20,20,.35)';
+  ctx.shadowBlur = 6 * k;
+  ctx.fillStyle = '#fff';
+  ctx.fill(HAND_FILL);
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 1.7;
+  ctx.strokeStyle = '#4d2a44';
+  ctx.stroke(HAND_FILL);
+  ctx.restore();
+}
+const HAND_FILL = new Path2D('M10 9.5V4a2 2 0 0 0-4 0v11.5l-1.18-1.18a2 2 0 0 0-2.83 2.82l3.6 3.6C7.5 21.14 9.2 22 12 22h2a8 8 0 0 0 8-8v-3a2 2 0 0 0-4 0v-1a2 2 0 0 0-4 0V9a2 2 0 0 0-4 0z');
 /** A drag on the scene while playing moves the camera; a press without moving is a click (pets the kitten). */
 /** @type {null | { sx: number, sy: number, cx: number, cy: number, moved: boolean, pt: any }} */
 let playPan = null;
+/** Where a finger took the kitten to aim from it; the angle is from the kitten to the finger. */
+/** @type {null | { x: number, y: number, sx: number, sy: number }} */
+let pull = null;
+function pullTo(k, pt) {
+  const p = k.pos();
+  const [dx, up] = [pt.x - p.x, p.y - pt.y];
+  if (Math.hypot(dx, up) < k.R * 1.5) { aim = null; return; }      // back on the kitten: no jump
+  const angle = up <= 0 ? (dx >= 0 ? 0 : 180) : Math.round(deg(Math.atan2(up, dx)));
+  if (!aim || Math.floor(angle / 5) !== Math.floor(aim.angle / 5)) sfx('tick', angle / 180);
+  aim = { angle };
+}
 function playPointerDown(e) {
   const k = /** @type {any} */ (sim?.kitten);
   if (!k) return;
+  endIntroPan();
   const pt = stagePoint(e);
+  if (room?.editing) { roomPointerDown(e, pt); return; }
   // the paw, or anywhere along its arc: drag it up for bigger angles, down for smaller; letting go jumps
   const paw = pawAt(pawAngle);
   const hasPaw = !!controlOf('paw');
@@ -3997,8 +4434,25 @@ function playPointerDown(e) {
     cam.follow = true;
     return;
   }
+  // or from the kitten itself: pulled towards where it should jump (a tap without a pull pets it)
+  const kp = k.pos();
+  if (asGame && hasPaw && Math.hypot(pt.x - kp.x, pt.y - kp.y) < k.R * 2) {
+    pull = pt;
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   playPan = { sx: pt.sx, sy: pt.sy, cx: cam.x, cy: cam.y, moved: false, pt };
   canvas.setPointerCapture(e.pointerId);
+  // in the room, a finger held still moves things: the thing under it is picked up at once
+  if (room) {
+    clearTimeout(room.hold);
+    room.hold = window.setTimeout(() => {
+      if (!playPan || playPan.moved || !room) return;
+      playPan = null;
+      editRoom(true);
+      roomPointerDown(e, pt);
+    }, ROOM_HOLD_MS);
+  }
 }
 /** The character under a point in play (a placed one or one in the overlays), the topmost first. */
 function speakerAt(pt) {
@@ -4025,9 +4479,10 @@ function playClick(pt) {
   if (speaker && lastSaid.has(speaker.id)) {
     const text = /** @type {string} */ (lastSaid.get(speaker.id));
     bubbles = bubbles.filter((b) => b.who !== speaker.id);
-    bubbles.push({ who: speaker.id, text });
+    bubbles.push({ who: speaker.id, text, at: playTime });
     return;
   }
+  if (room && roomThingAt(pt)?.placed.room === CHEST) { pickInRoom(CHEST); return; }
   const p = k.pos();
   if (k.idleT > 12) { k.idleT = 0; k.setEmote('surprised', 0.6); sfx('wake'); return; }
   if (Math.hypot(pt.x - p.x, pt.y - (p.y - 8)) < k.R * 1.4) { k.pet(); return; }
@@ -4035,6 +4490,9 @@ function playClick(pt) {
 }
 function playPointerMove(e) {
   const pt = stagePoint(e);
+  if (roomDrag) { roomPointerMove(pt, e); return; }
+  if (room?.editing && roomFingers.has(e.pointerId)) roomFingers.set(e.pointerId, pt);
+  if (pull) { if (sim?.kitten) pullTo(sim.kitten, pt); return; }
   if (aim) {
     const a = angleAt(pt.sx, pt.sy);
     if (Math.floor(a / 5) !== Math.floor(aim.angle / 5)) sfx('tick', a / 180);   // a soft click every 5°, higher up the arc sounds higher
@@ -4050,9 +4508,14 @@ function playPointerMove(e) {
   cam.y = playPan.cy - (pt.sy - playPan.sy) / T.z;
   clampCam();
 }
-function playPointerUp() {
+function playPointerUp(e) {
   const k = /** @type {any} */ (sim?.kitten);
+  if (room) clearTimeout(room.hold);
+  if (roomDrag) { roomPointerUp(e); return; }
+  if (e) roomFingers.delete(e.pointerId);
+  if (room?.editing && playPan) { const p = playPan; playPan = null; if (!p.moved) pickInRoom(null); return; }
   if (playPan) { const p = playPan; playPan = null; if (!p.moved) playClick(p.pt); return; }
+  if (pull) { const from = pull; pull = null; if (!aim) { if (k) playClick(from); return; } }
   if (!aim || !k) return;
   pawAngle = aim.angle;
   aim = null;
@@ -4063,7 +4526,12 @@ function playPointerUp() {
 function answerOrJump(k, c) {
   if (taskRun) {
     if (!c?.tasks) return;
-    if (taskRun.phase === 'answer') sfx(taskRun.answer(pawAngle) ? 'right' : 'wrong');
+    if (taskRun.phase === 'answer') {
+      const correct = taskRun.answer(pawAngle);
+      if (!correct) { taskMistakes += 1; k.setEmote('sad', 1.4); }
+      sayMood = correct ? 'right' : 'wrong';
+      sfx(correct ? 'right' : 'wrong');
+    }
     runTasks();
     return;
   }
@@ -4121,8 +4589,330 @@ function drawLaserMark() {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- the kitten's room: a scene played freely, with the child's things in it
+/** How long a finger is held still before the things can be moved (ms). */
+const ROOM_HOLD_MS = 550;
+/** The room while it is open: back (to the screen it came from), moving things or not, the picked thing, the hold timer, the buttons. */
+/** @type {null | { back: () => void, editing: boolean, selected: string | null, hold: number, hud: ReturnType<typeof roomHud> }} */
+let room = null;
+/** The room thing being dragged while things are moved: its body and where the finger holds it. */
+/** turn: it is turned by its handle; twist: by two fingers (a0 the fingers' angle, b0 the thing's at the start) */
+/** @type {null | { e: any, dx: number, dy: number, sx: number, sy: number, moved: boolean, turn?: boolean, twist?: boolean, a0?: number, b0?: number }} */
+let roomDrag = null;
+/** The fingers on the screen while moving things (pointer id → stage point): two of them turn the picked thing. */
+const roomFingers = new Map();
+/** The turning handle: this far above the picked thing's frame (screen pixels), this big. */
+const ROOM_HANDLE = { gap: 30, r: 18 };   // big enough for a child's finger (with the 8 px around it)
+/** The kittens the child can choose, in the library's order; the first few are open, the others open as levels are passed. */
+function gameKittens() {
+  const frames = (ch, id) => (stateOf(ch, id)?.frames || []).map(dataUrl);
+  return library.characters.filter(choosable).map((ch, i) => ({ id: ch.id, name: ch.name, fps: stateOf(ch, 'idle')?.fps || 8, need: kittenNeed(i),
+    idle: frames(ch, stateOf(ch, 'idle') ? 'idle' : ch.defaultState) }));
+}
+/** The game's small pictures for buttons (HTML, or a picture's url for the fish). */
+const gameIcons = () => ({ gear: ICONS.settings, store: ICONS.store, bag: ICONS.backpack, lock: ICONS.lock, map: ICONS.map, next: ICONS['arrow-right'], learn: ICONS['graduation-cap'],
+  fish: dataUrl(FISH_ART) });
+const passedLevels = () => campaignLevels().filter((l) => l.stars > 0).length;
+/** What is sold for the room, with its picture. */
+function roomItems() {
+  return ROOM_ITEMS.flatMap((item) => {
+    const asset = library.items.find((entry) => entry.id === item.item);
+    return asset?.image ? [{ ...item, image: dataUrl(asset.image) }] : [];
+  });
+}
+/**
+ * The child's things as the room's placed things: each where it was left (scene points), the chest too. A place kept from
+ * the old room (% of the screen) is turned into scene points, standing on the floor.
+ */
+function roomThings() {
+  const floor = scene.solids.find((s) => s.id === 'pod')?.points?.[0]?.[1] ?? scene.h - 90;
+  const thing = (id, itemId, at) => {
+    const it = library.items.find((x) => x.id === itemId);
+    if (!it || !at) return null;
+    const placed = { id: 'room-' + id, item: itemId, x: 0, y: 0, angle: 0, scale: 1, flip: false, pinned: false, target: false, room: id };
+    if (at.pt) Object.assign(placed, { x: at.x, y: at.y, angle: at.angle || 0 });
+    else Object.assign(placed, { x: round(clamp(at.x, 4, 96) * scene.w / 100), y: round(floor - (it.h * itemScale(it, placed).ky) / 2) });
+    return placed;
+  };
+  return [
+    ...ROOM_ITEMS.filter((i) => campaignProgress.owned(i.id)).map((i) => thing(i.id, i.item, campaignProgress.placed(i.id))),
+    thing(CHEST, ROOM_CHEST_ITEM, campaignProgress.chestAt()),
+  ].filter(Boolean);
+}
+/** Where the room's things are now (they fall, the kitten pushes them): kept for the next time. */
+function saveRoom() {
+  if (!room || !sim) return;
+  for (const e of sim.bodies) {
+    const id = e.placed.room;
+    if (!id) continue;
+    const p = e.body.getPosition();
+    const at = { x: round(p.x * PPM), y: round(p.y * PPM), angle: round(((deg(e.body.getAngle()) % 360) + 540) % 360 - 180), pt: true };
+    if (id === CHEST) campaignProgress.moveChest(at); else campaignProgress.place(id, at);
+  }
+}
+/** The room's world built again with the things as they are kept (after one is put in or away, or another kitten), the kitten where it was. */
+function rebuildRoom(change = () => {}) {
+  if (!room) return;
+  saveRoom();
+  change();
+  const k = sim?.kitten;
+  const at = k ? k.pos() : null;
+  const view = { x: cam.x, y: cam.y };
+  const start = scene.kitten;
+  scene.placed = [...scene.placed.filter((p) => !p.room), ...roomThings()];
+  if (at) scene.kitten = { ...start, x: round(at.x), y: round(at.y) };
+  buildLevel();
+  roomUnbreakable();
+  scene.kitten = start;
+  Object.assign(cam, view);
+  clampCam();
+  room.hud.update({ selected: room.selected });
+}
+/** Opens the room, the game's home: onMap, onSettings and onLesson go to those screens; hello is said instead of the usual tip; opened: the panel open at once. */
+async function openRoom({ onMap, onSettings, onLesson, hello, opened }) {
+  if (mode === 'play') stopPlay();
+  if (scene.id !== ROOM_SCENE) await openScene(ROOM_SCENE);
+  if (scene.id !== ROOM_SCENE) return false;
+  // the room's buttons are made like the game's screens: html is an icon's markup
+  const make = (tag, { html, ...attrs } = {}, ...kids) => { const e = h(tag, attrs, ...kids); if (html) e.innerHTML = html; return e; };
+  const hud = roomHud(make, {
+    kittens: gameKittens(), icons: gameIcons(), progress: campaignProgress, items: roomItems(),
+    tools: ROOM_TOOLS.map((t) => ({ ...t, image: dataUrl(t.image) })), passed: passedLevels,
+    kitten: () => gameKittens().find((k) => k.id === sim?.kitten?.ch?.id) || null,
+    mapArt: dataUrl(WORLD_ART), opened,
+    onMap: () => leaveRoom(onMap),
+    onSettings: () => leaveRoom(onSettings),
+    onLesson: (id) => leaveRoom(() => onLesson(id)),
+    onKitten: (id) => { gameScreens?.setKitten(id); ownKitten = id; sfx('pet'); rebuildRoom(); },
+    onEdit: () => editRoom(true),
+    onDone: () => editRoom(false),
+    onPutIn: (item) => {
+      // in the middle of what is seen, up high: it falls when the moving ends
+      rebuildRoom(() => { if (!campaignProgress.placed(item.id)) campaignProgress.place(item.id, { x: round(cam.x + cam.w / 2), y: round(cam.y + cam.h * 0.3), angle: 0, pt: true }); });
+      pickInRoom(item.id);
+    },
+    onPutAway: (id) => { room && (room.selected = null); rebuildRoom(() => campaignProgress.place(id, null)); },
+  });
+  room = { editing: false, selected: null, hold: 0, hud };
+  scene.placed = [...scene.placed.filter((p) => !p.room), ...roomThings()];
+  startPlay(true);
+  if (mode !== 'play') { room = null; return false; }
+  roomUnbreakable();
+  $('[data-app]').classList.add('room');
+  document.body.append(hud.node);
+  hud.update({}, hello || (campaignProgress.learned(LESSONS[0].id) ? 'Задръж пръст върху стаята, за да местиш нещата.' : 'За първи път тук? Докосни шапката горе и се научи да играеш.'));
+  return true;
+}
+/** Leaves the room for another screen of the game. */
+function leaveRoom(to) {
+  stopPlay();
+  to();
+}
+/** The room is closed (play stops): its things kept where they are, its buttons gone. */
+function closeRoom() {
+  if (!room) return;
+  saveRoom();
+  clearTimeout(room.hold);
+  room.hud.node.remove();
+  room = null;
+  roomDrag = null;
+  $('[data-app]').classList.remove('room');
+}
+/** Moving things starts (the room stands still) or ends (they fall where they were put). */
+function editRoom(on) {
+  if (!room || room.editing === on) return;
+  room.editing = on;
+  room.selected = null;
+  roomFingers.clear();
+  roomDrag = null;
+  aim = null;
+  keysHeld.left = keysHeld.right = false;
+  if (on) sfx('tick');
+  else { roomUnbreakable(); for (const e of sim?.bodies || []) e.body.setAwake(true); saveRoom(); }
+  room.hud.update({ editing: on, selected: null });
+}
+/** A thing picked in the room (its id, CHEST, or none). */
+function pickInRoom(id) {
+  if (!room) return;
+  room.selected = id;
+  room.hud.update({ selected: id });
+}
+/** The topmost room thing under a point: inside its picture's box, turned with it. */
+function roomThingAt(pt) {
+  for (const e of [...(sim?.bodies || [])].reverse()) {
+    if (!e.placed.room) continue;
+    const p = e.body.getPosition();
+    const a = e.body.getAngle();
+    const { kx, ky } = itemScale(e.item, e.placed);
+    const dx = pt.x - p.x * PPM;
+    const dy = pt.y - p.y * PPM;
+    const lx = dx * Math.cos(a) + dy * Math.sin(a);
+    const ly = -dx * Math.sin(a) + dy * Math.cos(a);
+    if (Math.abs(lx) <= (e.item.w * Math.abs(kx)) / 2 && Math.abs(ly) <= (e.item.h * ky) / 2) return e;
+  }
+  return null;
+}
+/** The picked thing of the room while moving things (its body), if any. */
+const roomPicked = () => (room?.selected && sim?.bodies.find((e) => e.placed.room === room.selected)) || null;
+/** The picked thing's middle and its turning handle (scene points): above its frame, turned with it. */
+function roomHandle(e) {
+  const p = e.body.getPosition();
+  const a = e.body.getAngle();
+  const up = (e.item.h * itemScale(e.item, e.placed).ky) / 2 + 4 + ROOM_HANDLE.gap / T.z;
+  return { cx: p.x * PPM, cy: p.y * PPM, x: p.x * PPM + up * Math.sin(a), y: p.y * PPM - up * Math.cos(a) };
+}
+/** An angle near upright, on its side or upside down snaps to it (radians in, radians out). */
+function snapTurn(a) {
+  const quarter = Math.PI / 2;
+  const near = Math.round(a / quarter) * quarter;
+  return Math.abs(a - near) < rad(7) ? near : a;
+}
+function turnThing(e, angle) {
+  e.body.setTransform(e.body.getPosition(), snapTurn(angle));
+  e.body.setLinearVelocity({ x: 0, y: 0 });
+  e.body.setAngularVelocity(0);
+}
+/** While moving things: the picked thing's handle turns it, a second finger twists it, a press on a thing takes it, elsewhere the camera moves. */
+function roomPointerDown(e, pt) {
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger is already up */ }
+  roomFingers.set(e.pointerId, pt);
+  const picked = roomPicked();
+  if (picked && roomFingers.size === 2) {
+    const [a, b] = [...roomFingers.values()];
+    playPan = null;
+    roomDrag = { e: picked, dx: 0, dy: 0, sx: pt.sx, sy: pt.sy, moved: true, twist: true, a0: Math.atan2(b.y - a.y, b.x - a.x), b0: picked.body.getAngle() };
+    return;
+  }
+  if (picked) {
+    const hd = roomHandle(picked);
+    if (Math.hypot(pt.x - hd.x, pt.y - hd.y) < (ROOM_HANDLE.r + 8) / T.z) {
+      roomDrag = { e: picked, dx: 0, dy: 0, sx: pt.sx, sy: pt.sy, moved: true, turn: true };
+      return;
+    }
+  }
+  const hit = roomThingAt(pt);
+  if (!hit) { playPan = { sx: pt.sx, sy: pt.sy, cx: cam.x, cy: cam.y, moved: false, pt }; return; }
+  const p = hit.body.getPosition();
+  roomDrag = { e: hit, dx: p.x * PPM - pt.x, dy: p.y * PPM - pt.y, sx: pt.sx, sy: pt.sy, moved: false };
+  pickInRoom(hit.placed.room);
+}
+function roomPointerMove(pt, ev) {
+  const d = /** @type {any} */ (roomDrag);
+  if (ev && roomFingers.has(ev.pointerId)) roomFingers.set(ev.pointerId, pt);
+  if (d.twist) {
+    if (roomFingers.size < 2) return;
+    const [a, b] = [...roomFingers.values()];
+    turnThing(d.e, d.b0 + Math.atan2(b.y - a.y, b.x - a.x) - d.a0);
+    return;
+  }
+  if (d.turn) {
+    const p = d.e.body.getPosition();
+    turnThing(d.e, Math.atan2(pt.y - p.y * PPM, pt.x - p.x * PPM) + Math.PI / 2);
+    return;
+  }
+  if (!d.moved && Math.hypot(pt.sx - d.sx, pt.sy - d.sy) < 4) return;
+  d.moved = true;
+  const x = clamp(pt.x + d.dx, 0, scene.w);
+  const y = clamp(pt.y + d.dy, 0, scene.h);
+  d.e.body.setTransform({ x: x / PPM, y: y / PPM }, d.e.body.getAngle());
+  d.e.body.setLinearVelocity({ x: 0, y: 0 });
+  d.e.body.setAngularVelocity(0);
+}
+function roomPointerUp(ev) {
+  if (ev) roomFingers.delete(ev.pointerId);
+  // one finger of a twist lifted: the other does nothing more until it is lifted too
+  if (roomDrag?.twist && roomFingers.size) return;
+  roomDrag = null;
+  saveRoom();
+}
+/**
+ * In the room a thing breaks only from the kitten: after it is built or moved by hand it cannot break (it may fall from
+ * where the child put it), and the kitten's touch makes it breakable again (pushed off, it breaks where it falls).
+ */
+function roomUnbreakable() {
+  for (const e of sim?.bodies || []) {
+    const ud = e.body.getUserData();
+    if (!e.placed.room || !ud) continue;
+    ud.canBreak ??= !!ud.breakable;
+    ud.breakable = false;
+  }
+}
+function roomTouched(id) {
+  const ud = sim?.bodies.find((e) => e.placed.id === id)?.body.getUserData();
+  if (ud?.canBreak) ud.breakable = true;
+}
+/** A thing of the room broke: it is gone, from the room and the inventory. */
+function roomBroke(id) {
+  const placed = scene.placed.find((p) => p.id === id);
+  const item = placed?.room && ROOM_ITEMS.find((i) => i.id === placed.room);
+  if (!item) return;
+  campaignProgress.breakItem(item);
+  room?.hud.update({}, `„${item.label}“ се счупи!`);
+}
+/** While moving things: a dashed frame around each thing of the room, the picked one in orange. */
+function drawRoomEdit() {
+  if (!room || !sim) return;
+  ctx.save();
+  for (const e of sim.bodies) {
+    if (!e.placed.room) continue;
+    const p = e.body.getPosition();
+    const { kx, ky } = itemScale(e.item, e.placed);
+    const w = e.item.w * Math.abs(kx);
+    const hh = e.item.h * ky;
+    const picked = e.placed.room === room.selected;
+    ctx.save();
+    ctx.translate(p.x * PPM, p.y * PPM);
+    ctx.rotate(e.body.getAngle());
+    ctx.setLineDash([8 / T.z, 6 / T.z]);
+    ctx.lineWidth = (picked ? 3 : 2) / T.z;
+    ctx.strokeStyle = picked ? goColour() : 'rgba(255,255,255,.85)';
+    ctx.strokeRect(-w / 2 - 4, -hh / 2 - 4, w + 8, hh + 8);
+    ctx.restore();
+    if (picked) drawTurnHandle(e);
+  }
+  ctx.restore();
+}
+/** The picked thing's turning handle: a stick up from its frame and a round button with a turning arrow. */
+function drawTurnHandle(e) {
+  const hd = roomHandle(e);
+  const r = ROOM_HANDLE.r / T.z;
+  const a = e.body.getAngle();
+  const top = (e.item.h * itemScale(e.item, e.placed).ky) / 2 + 4;
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = goColour();
+  ctx.lineWidth = 3 / T.z;
+  ctx.beginPath();
+  ctx.moveTo(hd.cx + top * Math.sin(a), hd.cy - top * Math.cos(a));
+  ctx.lineTo(hd.x - r * Math.sin(a), hd.y + r * Math.cos(a));
+  ctx.stroke();
+  ctx.fillStyle = '#fff8ec';
+  ctx.beginPath();
+  ctx.arc(hd.x, hd.y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // the turning arrow: most of a circle and its head
+  const ar = r * 0.52;
+  ctx.lineWidth = 2.4 / T.z;
+  ctx.strokeStyle = '#9a5a1c';
+  ctx.beginPath();
+  ctx.arc(hd.x, hd.y, ar, -Math.PI * 0.35, Math.PI * 1.25);
+  ctx.stroke();
+  const ex = hd.x + ar * Math.cos(-Math.PI * 0.35);
+  const ey = hd.y + ar * Math.sin(-Math.PI * 0.35);
+  const s = r * 0.38;
+  ctx.fillStyle = '#9a5a1c';
+  ctx.beginPath();
+  ctx.moveTo(ex + s, ey - s * 0.2);
+  ctx.lineTo(ex - s * 0.4, ey - s * 0.9);
+  ctx.lineTo(ex - s * 0.1, ey + s * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function stepPlay(dt) {
-  if (!sim?.kitten) return;
+  if (!sim?.kitten || room?.editing) return;
   const k = sim.kitten;
   const steps = Math.max(1, Math.round(dt * 120));
   for (let i = 0; i < steps; i++) {
@@ -4134,8 +4924,16 @@ function stepPlay(dt) {
   for (const kk of sim.kittens) if (kk.events.some((ev) => ev.type === 'jump')) startDepthJump(kk);
   stepDepth(dt);
   const events = sim.kittens.flatMap((kk) => kk.events.splice(0).filter((ev) => !kk.npc || ev.type === 'land').map((ev) => ({ ...ev, who: kk.key })));
+  if (room) for (const ev of events) { if (ev.type === 'touch') roomTouched(ev.id); if (ev.type === 'break') roomBroke(ev.id); }
+  if (freePlay && !room) {
+    for (const ev of events) if (ev.type === 'touch') touchedThings.add(ev.id);
+    for (const ev of events) {
+      if ((ev.type === 'knock' || ev.type === 'break') && touchedThings.has(ev.id) && campaignProgress.reward(scene.id, ev.id)) renderCoins();
+    }
+  }
   stepFlow(dt, events);
   stepTasks();
+  stepSoft(dt, events);
   for (const ev of events) {
     if (ev.type === 'land') { puff(ev.x, ev.y, Math.round(clamp(ev.impact, 2, 8)), clamp(ev.impact / 5, 0.5, 1.6)); sfx('land', ev.impact / 8, ev.onKind === 'cloth' ? 'soft' : soundOf(ev.on)); }
     if (ev.type === 'jump') { puff(ev.x, ev.y, 4, 0.7); sfx('jump', (ev.power - 5) / 12); }
@@ -4153,8 +4951,9 @@ function stepPlay(dt) {
     if (ev.type === 'fall') { puff(ev.x, ev.y, 4, 0.6); sfx('fall'); }
     if (ev.type === 'lost') { renderStars(); sfx('lost'); }
     if (ev.type === 'bonus') { burst('star', ev.x, ev.y + 20, 8); puff(ev.x, ev.y, 6, 0.8); renderStars(); sfx('bonus'); }
-    if (ev.type === 'miss' && !taskRun) sfx('miss');
+    if (ev.type === 'miss' && !taskRun) { flowMisses += 1; sfx('miss'); }
   }
+  if (stepIntroPan()) return;
   // the camera stays on its frame until the kitten moves, then follows it, a little ahead of where it looks
   const p = k.pos();
   const outside = p.x < cam.x || p.x > cam.x + cam.w || p.y < cam.y || p.y > cam.y + cam.h;
@@ -4347,7 +5146,7 @@ function drawDepthView() {
   c.stroke();
   c.setLineDash([]);
   // the depths written on the left, the scene's line across
-  c.font = '11px Inter, system-ui, sans-serif';
+  c.font = '11px system-ui, sans-serif';
   c.textBaseline = 'middle';
   c.fillStyle = '#7b7f8e';
   c.fillText('far ↑', 8, g.y(0.06));
@@ -4444,6 +5243,7 @@ depthCanvas.addEventListener('pointercancel', endDepthDrag);
 /** A decoration's depth (things that take part in the physics are always in the scene, depth 1). */
 const depthOf = (p) => (isDecor(p, itemOf(p)) ? depthAt(p.dist ?? 0) : 1);
 /** The decorations behind the background (front: false) or in front of the kitten (front: true), farthest first. */
+const BLUR_FROM = 1.15;                  // a decoration this much nearer than the scene (0.25 m) is out of focus while playing
 function drawDepthDecor(front) {
   const list = scene.placed.filter((p) => depthOf(p) !== 1 && depthOf(p) > 1 === front).sort((a, b) => depthOf(a) - depthOf(b));
   for (const p of list) {
@@ -4451,7 +5251,18 @@ function drawDepthDecor(front) {
     if (!it || (mode === 'play' && hiddenIds.has(p.id))) continue;
     const o = parallax(depthOf(p), p.x);
     if (mode !== 'play' && p.hidden) ctx.globalAlpha = 0.4;
-    drawItemAt(it, p.x + o.x, p.y + o.y, rad(p.angle), p.scale || 1, p.flip);
+    const im = mode === 'play' && depthOf(p) > BLUR_FROM && img(it.image);
+    if (im) {
+      const w = it.size * (p.scale || 1);
+      const near = outOfFocus(im, w, (w * it.h) / it.w);
+      const s = w / (near.im.width - near.pad * 2);
+      ctx.save();
+      ctx.translate(p.x + o.x, p.y + o.y);
+      ctx.rotate(rad(p.angle));
+      ctx.scale(p.flip ? -s : s, s);
+      ctx.drawImage(near.im, -near.im.width / 2, -near.im.height / 2);
+      ctx.restore();
+    } else drawItemAt(it, p.x + o.x, p.y + o.y, rad(p.angle), p.scale || 1, p.flip);
     ctx.globalAlpha = 1;
   }
 }
@@ -4511,16 +5322,97 @@ function drawBackdrop(b, im) {
   }
 }
 
-function drawItemAt(it, x, y, angleRad, scale, flip) {
+/** `pressed`: the picture to draw instead, when the kitten is on something soft. */
+function drawItemAt(it, x, y, angleRad, scale, flip, pressed = null) {
   const im = img(it.image);
   const k = (it.size / it.w) * scale;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angleRad);
   ctx.scale(flip ? -k : k, k);
-  if (im) ctx.drawImage(im, -it.w / 2, -it.h / 2, it.w, it.h);
+  if (im && mode === 'play' && (it.hearth || it.panes || it.sway)) {
+    ctx.translate(-it.w / 2, -it.h / 2);
+    drawLively(ctx, it, im, { time, shift: ((cam.x + cam.w / 2 - x) / k) * (flip ? -1 : 1), view: it.view && img(it.view), bush: it.bush && img(it.bush), evening: !!scene.evening });
+  } else if (im) ctx.drawImage(pressed || im, -it.w / 2, -it.h / 2, it.w, it.h);
   else { ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(-it.w / 2, -it.h / 2, it.w, it.h); }
   ctx.restore();
+}
+
+// ---------------------------------------------------------------- soft things and light, while playing (drawn by living.js)
+/** The soft things pressed down now, by placed id: x, y where (scene), d how deep, v how fast. */
+const sinks = new Map();
+let crouch = 0;                         // 0…1: the kitten gets ready while the paw is held or a task's jump is about to start
+const nudge = { d: 0, v: 0 };           // the camera gives a little when the kitten lands
+function resetSoft() { sinks.clear(); crouch = 0; nudge.d = nudge.v = 0; }
+/** What a kitten stands on; kept through the tiny bounce right after a landing, so it sinks together with the cushion. */
+function standsOn(kk) {
+  if (kk.grounded && kk.support) kk.under = { id: kk.support.id, t: playTime };
+  else if (kk.under && (playTime - kk.under.t > 0.25 || (kk.jump && !kk.jump.landed))) kk.under = null;
+  return kk.under?.id;
+}
+function stepSoft(dt, events) {
+  for (const ev of events) {
+    if (ev.type !== 'land') continue;
+    if (ev.who === sim.kitten.key) nudge.v += Math.min(ev.impact, 10) * 5;
+    if (!ev.on || ev.onKind !== 'thing' || soundOf(ev.on) !== 'soft') continue;
+    const s = sinks.get(ev.on) || { d: 0, v: 0 };
+    sinks.set(ev.on, { ...s, x: ev.x, y: ev.y, v: s.v + Math.min(ev.impact, 9) * 27 });
+  }
+  const on = new Map(sim.kittens.map((kk) => [standsOn(kk), kk]));
+  // small steps: a slow frame must not make the springs jump
+  for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 60) {
+    const t = Math.min(left, 1 / 60);
+    for (const [id, s] of sinks) {
+      const kk = on.get(id);
+      if (kk) s.x += (kk.pos().x - s.x) * t * 12;
+      s.v += ((kk ? 4 : 0) - s.d) * 260 * t - s.v * 13 * t;
+      s.d = clamp(s.d + s.v * t, -3, 15);
+      if (!kk && Math.abs(s.d) < 0.05 && Math.abs(s.v) < 0.5) sinks.delete(id);
+    }
+    nudge.v += -nudge.d * 220 * t - nudge.v * 18 * t;
+    nudge.d += nudge.v * t;
+  }
+  const ready = sim.kitten.grounded && (aim || (taskJumpNow && !taskJumpNow.started));
+  crouch += ((ready ? 1 : 0) - crouch) * Math.min(1, dt * (ready ? 12 : 30));
+}
+/** The picture of a soft thing with the kitten's dent in it, or null when nothing presses it. */
+function pressedNow(placed, item, body) {
+  const s = sinks.get(placed.id);
+  const im = s && img(item.image);
+  if (!im || Math.abs(body.getAngle()) > 0.2) return null;
+  const px = item.w / (item.size * (placed.scale || 1));                 // the picture's pixels in a scene pixel
+  const p = body.getPosition();
+  const x = item.w / 2 + (s.x - p.x * PPM) * px * (placed.flip ? -1 : 1);
+  return pressedPicture(item, im, x, item.h / 2 + (s.y - p.y * PPM) * px, s.d * px, 70 * px);
+}
+/** Everything that shines or lets the sun in, where it is now: { it, x, y (its corner), k (scene pixels in a picture pixel) }. */
+function shining() {
+  const all = mode === 'play' && sim
+    ? sim.bodies.filter((b) => !hiddenIds.has(b.placed.id)).map((b) => ({ p: b.placed, it: b.item, x: b.body.getPosition().x * PPM, y: b.body.getPosition().y * PPM }))
+    : scene.placed.map((p) => ({ p, it: itemOf(p), x: p.x, y: p.y }));
+  return all.filter(({ p, it }) => it && (it.hearth || it.panes || it.light) && depthOf(p) === 1).map(({ p, it, x, y }) => {
+    const k = (it.size / it.w) * (p.scale || 1);
+    return { it, k, x: x - (p.flip ? -it.w / 2 : it.w / 2) * k, y: y - (it.h / 2) * k, kx: p.flip ? -k : k };
+  });
+}
+/** Where the fire of a fireplace is in the scene. */
+const fireAt = ({ it, x, y, k, kx }) => [x + it.hearth.x * kx, y + (it.hearth.bottom - 20) * k];
+/** The sun from a window: its middle, its top and the floor under where the sun falls. */
+function sunAt({ it, x, y, k, kx }) {
+  const mid = x + (it.w / 2) * kx;
+  const top = y + it.h * 0.12 * k;
+  return [mid, top, groundYAt(mid + 270, top) ?? scene.h - 57];
+}
+/** The evening over what camera c sees; the stars stay bright, the child has to see the goals. */
+function drawEveningOver(c, kittenAt) {
+  if (!scene.evening) return;
+  const lights = shining().map((s) => {
+    if (s.it.hearth) { const [x, y] = fireAt(s); return { kind: 'fire', x, y, r: 600 }; }
+    if (s.it.light) return { kind: 'lamp', x: s.x + s.it.light.x * s.kx, y: s.y + s.it.light.y * s.k, r: s.it.light.r };
+    return { kind: 'window', x: s.x + (s.it.w / 2) * s.kx, y: s.y + (s.it.h / 2) * s.k, r: 200 };
+  });
+  drawEvening(ctx, c, [...lights, { kind: 'kitten', x: kittenAt.x, y: kittenAt.y, r: 190 }], time);
+  drawTargetStars();
 }
 
 /** A star above every target, so it is clear what the kitten is after: yellow to land on, orange to break. */
@@ -4620,7 +5512,7 @@ function star(x, y, r, kind, num = null, alpha = 1) {
     ctx.fillStyle = '#4b32ff';
     ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.font = `700 ${r * 0.85}px Inter, system-ui, sans-serif`;
+    ctx.font = `700 ${r * 0.85}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(num), r * 0.95, r * 0.6);
@@ -4923,7 +5815,7 @@ function drawSceneHandles() {
   }
   if (drag?.type === 'scene-size') {
     ctx.fillStyle = '#4b32ff';
-    ctx.font = `600 ${12 / T.z}px Inter, system-ui, sans-serif`;
+    ctx.font = `600 ${12 / T.z}px system-ui, sans-serif`;
     ctx.fillText(`${scene.w} × ${scene.h}`, scene.w + 10 / T.z, scene.h + 18 / T.z);
   }
 }
@@ -4961,7 +5853,7 @@ function drawCameraFrame() {
   ctx.roundRect(tab.x, tab.y, tab.w, tab.h, 6 / T.z);
   ctx.fill();
   ctx.fillStyle = '#fff';
-  ctx.font = `600 ${12 / T.z}px Inter, system-ui, sans-serif`;
+  ctx.font = `600 ${12 / T.z}px system-ui, sans-serif`;
   ctx.fillText('Camera', tab.x + 9 / T.z, tab.y + 15 / T.z);
 }
 
@@ -5032,6 +5924,8 @@ function drawPlayKitten(k) {
   const ch = k.ch || playerChar();
   const ds = k.ds ?? 1;                       // the depth zones: smaller far away, bigger near
   const ks = (k.drawScale || scene.kitten.size || 1) * ds;
+  const down = sinks.get(k.under?.id)?.d || 0;   // on something soft: as deep as its dent
+  const low = k === sim?.kitten ? crouch : 0;
   // the shadow on whatever is under the kitten
   let ground = null;
   const from = { x: p.x / PPM, y: p.y / PPM };
@@ -5045,7 +5939,7 @@ function drawPlayKitten(k) {
     const fade = clamp(1 - height / 260, 0.15, 1);
     ctx.fillStyle = `rgba(40,25,40,${0.22 * fade})`;
     ctx.beginPath();
-    ctx.ellipse(p.x, ground + 1, k.R * ds * 0.85 * (0.6 + 0.4 * fade), k.R * ds * 0.18 * fade, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, ground + 1 + down, k.R * ds * 0.85 * (0.6 + 0.4 * fade), k.R * ds * 0.18 * fade, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   const wide = 1 + k.squash * 0.45;
@@ -5054,7 +5948,7 @@ function drawPlayKitten(k) {
   const act = k.npc && k.grounded ? scene.characters.find((x) => x.id === k.actor) : null;
   const told = act && playStateOf(act);
   if (told && (playStates.has(act.id) || told.state !== ch.defaultState)) {
-    drawCharacter(ch, p.x, p.y + k.R + 1, told.state, told.t, { scale: ks, flip: k.face < 0 });
+    drawCharacter(ch, p.x, p.y + k.R + 1 + down, told.state, told.t, { scale: ks, flip: k.face < 0 });
     return;
   }
   if (!k.grounded && k.airT > 0.05 && !name.startsWith('big_')) {
@@ -5068,7 +5962,7 @@ function drawPlayKitten(k) {
   if (name === 'big_sleep') sy *= 1 + Math.sin(time * 1.5) * 0.035;
   if (k.emote === 'happy') lift = Math.abs(Math.sin(k.emoteAge * 6.4)) * 7 * k.size;
   if (k.running) lift = Math.abs(Math.sin((k.runDist / 14) * Math.PI)) * 2.5;
-  drawCharFrame(ch, state, fi, p.x, p.y + k.R + 1 - lift, { scale: ks, flip: k.face, sx: wide, sy, anchor: 'feet' });
+  drawCharFrame(ch, state, fi, p.x, p.y + k.R + 1 + down - lift, { scale: ks, flip: k.face, sx: wide + low * 0.1, sy: sy * (1 - low * 0.17), anchor: 'feet' });
 }
 
 /** While the paw is dragged: the angle by the kitten (the floor, the line of the jump and the wedge between them), no number and no path. */
@@ -5084,10 +5978,52 @@ function drawAim(k) {
   ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.lineTo(p.x + L, base); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.lineTo(p.x + Math.cos(a) * L, base - Math.sin(a) * L); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,138,61,.45)';
+  ctx.fillStyle = asGame ? goColour() + '88' : 'rgba(255,138,61,.45)';
   // a right angle has its own mark: a small square in the corner; any other angle a wedge
   if (shown.angle === 90) { const q = L * 0.3; ctx.beginPath(); ctx.rect(p.x, base - q, q, q); ctx.fill(); ctx.stroke(); return; }
   ctx.beginPath(); ctx.moveTo(p.x, base); ctx.arc(p.x, base, L * 0.55, 0, -a, true); ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+/** In the game: how many degrees it is, under the kitten, and (when the jump is the child's own) the start of its way. */
+function drawAimMore(k) {
+  if (!asGame || !aim) return;
+  const p = k.pos();
+  const a = rad(aim.angle);
+  const base = p.y + k.R;
+  if (!taskRun) {
+    const v = jumpSpeed();
+    const g = scene.gravity ?? 14;
+    for (let i = 1; i <= 9; i++) {
+      const t = 0.09 + i * 0.05;
+      ctx.beginPath();
+      ctx.arc(p.x + v * Math.cos(a) * t * PPM, p.y - (v * Math.sin(a) * t - (g * t * t) / 2) * PPM, 6.5 - i * 0.4, 0, Math.PI * 2);
+      ctx.globalAlpha = 1 - i / 11;
+      ctx.fillStyle = '#fffaf0';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#4d2a44';
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  const text = `${aim.angle}°`;
+  ctx.font = '800 26px system-ui, sans-serif';
+  const w = ctx.measureText(text).width + 22;
+  // under the kitten: always there, and never over its way or the paw
+  const x = clamp(p.x - w / 2, cam.x + 8, cam.x + cam.w - 8 - w);
+  const y = Math.min(base + 9, cam.y + cam.h - 44);
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, 38, 19);
+  ctx.fillStyle = goColour();
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fffaf0';
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + w / 2, y + 20);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function drawBits(dt) {
@@ -5139,8 +6075,21 @@ function drawPhone(x, y, w, hh) {
     ctx.beginPath();
     ctx.rect(0, 0, canvas.width, canvas.height);
     ctx.rect(x, y, w, hh);
-    ctx.fillStyle = '#d6d9e4';
+    ctx.fillStyle = '#4a2f22';
     ctx.fill('evenodd');
+    // a screen of another shape (a tablet): the picture's edge goes on to the end of it, darker, so no empty bars are seen
+    const bar = (sx, sy, sw, sh, dx, dy, dw, dh, dark) => {
+      if (dw < 2 || dh < 2) return;
+      ctx.drawImage(canvas, sx, sy, sw, sh, dx, dy, dw, dh);
+      ctx.fillStyle = dark;
+      ctx.fillRect(dx, dy, dw, dh);
+    };
+    const [l, t, rr, bb] = [Math.ceil(x), Math.ceil(y), Math.floor(x + w), Math.floor(y + hh)];
+    const shade = 'rgba(40, 22, 16, .45)';
+    bar(l, t, rr - l, 1, l, 0, rr - l, t, shade);
+    bar(l, bb - 1, rr - l, 1, l, bb, rr - l, canvas.height - bb, shade);
+    bar(l, 0, 1, canvas.height, 0, 0, l, canvas.height, shade);
+    bar(rr - 1, 0, 1, canvas.height, rr, 0, canvas.width - rr, canvas.height, shade);
     ctx.restore();
     return;
   }
@@ -5208,6 +6157,12 @@ function draw(dt) {
   ctx.setTransform(dpr * T.z, 0, 0, dpr * T.z, -T.x * T.z * dpr, -T.y * T.z * dpr);
   // 'high' upscales with a slow filter: in play the background is enlarged and drew at 40 fps; 'medium' still shrinks smoothly
   ctx.imageSmoothingQuality = 'medium';
+  if (mode === 'play' && nudge.d > 0) {   // a landing: the picture comes a little closer and back
+    const s = 1 + Math.min(nudge.d, 6) * 0.0022;
+    ctx.translate(cam.x + cam.w / 2, cam.y + cam.h * 0.78);
+    ctx.scale(s, s);
+    ctx.translate(-cam.x - cam.w / 2, -cam.y - cam.h * 0.78);
+  }
   drawBackground();
 
   if (mode === 'play' && sim) {
@@ -5223,25 +6178,32 @@ function draw(dt) {
         ctx.restore();
         continue;
       }
-      drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip);
+      drawItemAt(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, pressedNow(placed, item, body));
       if (nail) { const n = nail.getAnchorA(); drawNail(n.x * PPM, n.y * PPM); }
       if (opts.bodies && !isDecor(placed, item)) drawPieces(item, p.x * PPM, p.y * PPM, body.getAngle(), placed.scale || 1, placed.flip, 'rgba(255,45,111,1)');
     }
     for (const cl of sim.cloths || []) if (cl.item) drawClothPicture(cl); else drawCloth(cl.solid, clothPoints(cl));
     for (const sh of sim.shards) drawShard(sh);
+    const lit = shining();
+    for (const s of lit) if (s.it.hearth) drawFireGlow(ctx, ...fireAt(s), time);
+    const suns = scene.evening ? [] : lit.filter((s) => s.it.panes).map(sunAt);
+    for (const [x, , ground] of suns) drawSunFloor(ctx, x, ground);
     drawTargetStars();
     drawActors();
     if (opts.bodies) drawSolids(true);
-    if (sim.kitten) { for (const kk of sim.kittens) if (kk !== sim.kitten && !(kk.actor && hiddenIds.has(kk.actor))) drawPlayKitten(kk); drawPlayKitten(sim.kitten); drawBits(dt); drawAim(sim.kitten); drawLaserMark(); }
+    if (sim.kitten) { for (const kk of sim.kittens) if (kk !== sim.kitten && !(kk.actor && hiddenIds.has(kk.actor))) drawPlayKitten(kk); drawPlayKitten(sim.kitten); drawBits(dt); if (room?.editing) drawRoomEdit(); else drawAim(sim.kitten); drawLaserMark(); }
+    for (const [x, top, ground] of suns) drawSunAir(ctx, x, top, ground, time);
     drawDepthDecor(true);
     drawLevels(true);
+    if (sim.kitten) drawEveningOver(cam, sim.kitten.pos());
     drawVignette(cam);
     if (sim.kitten) { const kp = sim.kitten.pos(); drawKittenLight(kp.x, kp.y, cam); }   // over the dark edges: the kitten stays lit near them
+    if (sim.kitten && !room?.editing) drawAimMore(sim.kitten);                                       // read in the evening too
     drawOverlays(cam.x, cam.y);
     drawBubbles(cam.x, cam.y, cam.w, cam.h);
     // the phone around the screen, and the page around the phone
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (controlOf('paw')) drawPaw(dpr);
+    if (controlOf('paw') && !room?.editing) { ctx.globalAlpha = pull && aim ? 0.35 : 1; drawPaw(dpr); ctx.globalAlpha = 1; drawLessonHand(dpr); }   // aiming from the kitten: the paw is out of the way
     drawPhone(((cam.x - T.x) * T.z) * dpr, ((cam.y - T.y) * T.z) * dpr, cam.w * T.z * dpr, cam.h * T.z * dpr);
     // the kitten buttons sit inside the game screen, at its top right, so the player can switch
     const pb = $('[data-players]');
@@ -5270,7 +6232,7 @@ function draw(dt) {
   // a decoration behind the background is seen only through its windows: the selected one shows faintly on top
   const back = sel?.kind === 'placed' && scene.placed.find((p) => p.id === sel.id && depthOf(p) < 1);
   if (back && itemOf(back)) { ctx.globalAlpha = 0.45; drawItemAt(itemOf(back), back.x, back.y, rad(back.angle), back.scale || 1, back.flip); ctx.globalAlpha = 1; }
-  { const c = cameraOf(); drawVignette(c); drawKittenLight(scene.kitten.x, scene.kitten.y, c); drawOverlays(c.x, c.y); }
+  { const c = cameraOf(); drawEveningOver(c, scene.kitten); drawVignette(c); drawKittenLight(scene.kitten.x, scene.kitten.y, c); drawOverlays(c.x, c.y); }
   if (tasksEditable()) drawTaskPaths();
   drawNearZones();
   drawZones();
@@ -5497,6 +6459,7 @@ function openCharacterEditor(ch) {
       field('Width in the scene (px)', work.size, (v) => { work.size = clamp(Math.round(v), 4, 5000); }, { min: 4, max: 5000, step: 1 }),
       field('Controllable', !!work.controllable, (v) => { work.controllable = v; renderForm(); }, { kind: 'check' }),
       h('p', { class: 'hint' }, 'Controllable: the player moves it (like the kitten). Not controllable: it does what the level\'s events tell it (like the helper cat).'),
+      ...(work.controllable ? [field('The child can choose it', work.choose !== false, (v) => { if (v) delete work.choose; else work.choose = false; }, { kind: 'check', tip: 'Offered on the game\'s start screen as the child\'s own kitten: it then plays in every level, with the jump and the body of the level\'s kitten.' })] : []),
       ...(work.controllable ? [
         field('Jump strength', work.jump ?? 9, (v) => { work.jump = v; }, { tip: 'How fast it leaves the ground: more jumps higher and further. 9 is usual.', kind: 'range', min: 3, max: 17, step: 0.5, suffix: ' m/s' }),
         field('Bounce', work.bounce ?? 0.02, (v) => { work.bounce = v; }, { tip: 'How much it bounces when it lands: 0 lands softly, 1 bounces like a ball.', kind: 'range', min: 0, max: 1, step: 0.05 }),
@@ -5569,7 +6532,7 @@ function openCharacterEditor(ch) {
       g2.drawImage(f, cw / 2 - (f.naturalWidth * z) / 2, floor - f.naturalHeight * z, f.naturalWidth * z, f.naturalHeight * z);
     }
     g2.fillStyle = '#6b6f80';
-    g2.font = '600 14px Inter, system-ui, sans-serif';
+    g2.font = '600 14px system-ui, sans-serif';
     g2.fillText(st ? `${st.name} · ${st.frames.length} frames` : '', 20, 28);
     raf = requestAnimationFrame(frame);
   }
@@ -6259,10 +7222,11 @@ function startTour() {
 function renderSoundButton() {
   const b = $('[data-act=sound]');
   if (!b) return;
-  const pic = hud()[isMuted() ? 'btnSoundOff' : 'btnSoundOn'];
+  const pic = asGame ? null : hud()[isMuted() ? 'btnSoundOff' : 'btnSoundOn'];
   b.classList.toggle('hud-pic', !!pic);
   b.innerHTML = pic ? `<img src="${dataUrl(pic)}" alt="">` : ICONS[isMuted() ? 'volume-x' : 'volume-2'];
-  b.dataset.tip = isMuted() ? 'Sound on (M)' : 'Sound off (M)';
+  b.dataset.tip = asGame ? 'Звук' : isMuted() ? 'Sound on (M)' : 'Sound off (M)';
+  if (asGame) b.setAttribute('aria-label', isMuted() ? 'Пусни звука' : 'Спри звука');
 }
 function toggleSound() {
   setMuted(!isMuted());
@@ -6285,6 +7249,11 @@ const ACTS = {
   sound: () => toggleSound(),
   keep: () => { $('[data-done]').hidden = true; },
   next: nextLevel,
+  prev: () => goLevel(-1),
+  // the game: the little house goes to the kitten's room, "Картата" after a level to the map
+  home: () => { if (!gameScreens) return; const lesson = isLesson(scene.id); stopPlay(); gameScreens.openRoom(lesson ? { opened: 'lessons' } : {}); },
+  map: () => { if (!gameScreens) return; stopPlay(); gameScreens.openMap(scene.id); },
+  free: () => playCampaignLevel(scene.id, true),
   build: () => buildGame().catch((e) => flash('Not built: ' + e.message, true)),
   save: saveScene,
   'new-scene': () => newScene(false),
@@ -6305,6 +7274,7 @@ for (const box of $$('[data-opt]')) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (deviceSim) return;                // only the device's frame here: the game has the keys inside it
   const tag = /** @type {HTMLElement} */ (e.target).tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const cmd = e.metaKey || e.ctrlKey;
@@ -6373,8 +7343,52 @@ function renderAll() {
   renderStatus();
 }
 
+// ---------------------------------------------------------------- the game on a computer: inside a device
+/** Each device's screen in CSS pixels, held sideways (the scene's 540 is its height). */
+const DEVICE_SCREEN = { iphone: [852, 393], android: [915, 412], 'phone-16-9': [667, 375], 'ipad-air': [1180, 820], ipad: [1080, 810] };
+const DEVICE_BEZEL = 14;
+/** True while this page only shows the game in a device (the game itself runs in the frame inside it). */
+let deviceSim = false;
+/**
+ * A ?play link opened on a computer: the page becomes a phone (or a tablet) at its real size, and the game runs inside
+ * it in a frame of the device's size, so it sees that screen (its proportions, its CSS for small screens), as on the
+ * device. A select under it changes the device. Not inside that frame, not on a phone, not in a built file.
+ */
+function showDeviceSim() {
+  const link = new URLSearchParams(location.search);
+  if (!link.has('play') || BUILD || onPhone() || window.top !== window || !location.protocol.startsWith('http')) return false;
+  deviceSim = true;
+  document.title = 'Angle Kittens';
+  const frame = h('iframe', { class: 'sim-screen', src: location.href, title: 'Angle Kittens', allow: 'autoplay; fullscreen' });
+  const phone = h('div', { class: 'sim-phone' }, frame);
+  const holder = h('div', { class: 'sim-holder' }, phone);
+  const pick = h('select', { 'aria-label': 'Device' }, ...DEVICES.map((d) => h('option', { value: d.id }, d.name)));
+  pick.value = device.id;
+  const fit = () => {
+    const [w, hh] = DEVICE_SCREEN[device.id] || DEVICE_SCREEN.iphone;
+    const ow = w + 2 * DEVICE_BEZEL;
+    const oh = hh + 2 * DEVICE_BEZEL;
+    const k = Math.min(1, (innerWidth - 32) / ow, (innerHeight - 80) / oh);   // smaller only when the window is
+    Object.assign(phone.style, { width: w + 'px', height: hh + 'px', transform: `scale(${k})` });
+    phone.style.setProperty('--sim-r', device.radius + 'px');
+    phone.classList.toggle('notch', !!device.notch);
+    Object.assign(holder.style, { width: ow * k + 'px', height: oh * k + 'px' });
+  };
+  pick.addEventListener('change', () => {
+    device = DEVICES.find((d) => d.id === pick.value) || device;
+    try { localStorage.setItem('ak-editor-device', device.id); } catch { /* fine */ }
+    fit();
+  });
+  window.addEventListener('resize', fit);
+  document.body.replaceChildren(h('div', { class: 'sim-page' }, holder,
+    h('label', { class: 'sim-bar' }, 'Device ', pick, h('span', {}, 'the game as on the device, at its real size'))));
+  fit();
+  return true;
+}
+
 // ---------------------------------------------------------------- start
 (async function start() {
+  if (showDeviceSim()) return;
   icons();
   // a tab's tip: its name as a title, then what it is for (the first line of its title, then the rest)
   const tabTip = h('div', { class: 'tab-tip', hidden: true });
@@ -6401,14 +7415,16 @@ function renderAll() {
     library.overlayItems ||= [];
     applyHud();
     sceneList = await api('GET', 'scenes');
-    levelOrder = (await api('GET', 'levels').catch(() => ({}))).order || [];
+    const saved = await api('GET', 'levels').catch(() => ({}));
+    levelOrder = saved.order || [];
+    if (saved.places?.length) levelPlaces = saved.places;
     if (!levelOrder.length) levelOrder = sceneList.map((s) => s.id);   // no order yet: the scenes as they are listed
   } catch (e) {
     flash('No connection to the server: run python3 editor/server.py', true);
   }
   // a link can name the scene and start it at once (for a phone): ?scene=<id>&play
   const link = new URLSearchParams(location.search);
-  let wanted = BUILD ? levelOrder[0] : link.get('scene');
+  let wanted = asGame ? ROOM_SCENE : link.get('scene');
   if (!wanted) try { wanted = localStorage.getItem('ak-editor-scene'); } catch { /* fine */ }
   const first = sceneList.find((s) => s.id === wanted) || sceneList[0];
   if (first) await openScene(first.id);
@@ -6419,9 +7435,34 @@ function renderAll() {
   if (link.has('play') || BUILD) {
     playerOnly = true;
     $('[data-app]').classList.add('player');
-    document.title = (scene.name || 'Angle Kittens') + ' · Angle Kittens';
-    startPlay();
+    ownKitten = readPlayer().kitten || '';
+    document.title = asGame ? 'Angle Kittens' : (scene.name || 'Angle Kittens') + ' · Angle Kittens';
+    if (asGame) {
+      $('[data-app]').classList.add('game');
+      const again = $('.topbar [data-act=restart]');
+      again.dataset.tip = 'Отначало';
+      again.setAttribute('aria-label', 'Отначало');
+      gameScreens = createGameScreens(document.body, {
+        intro: INTRO_ART.map(dataUrl),
+        valley: VALLEY_ART.map(dataUrl),
+        openRoom,
+        progress: campaignProgress,
+        kittens: gameKittens(),
+        passed: passedLevels,
+        levels: campaignLevels,
+        places: campaignPlaces,
+        backdrop: () => { const b = library.backgrounds.find((x) => x.id === scene.background); return b ? dataUrl(b.image) : null; },
+        play: playCampaignLevel,
+        playLesson,
+        muted: isMuted,
+        setMuted: (on) => { setMuted(on); renderSoundButton(); },
+        sound: sfx,
+        chosen: (player) => { ownKitten = player.kitten || ''; },
+        icons: gameIcons(),
+      });
+      gameScreens.open();
+    } else startPlay();
   }
   // for checks from the browser console
-  Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene, exportLevel, importLevel } });
+  Object.assign(window, { __editor: { get scene() { return scene; }, get library() { return library; }, get sim() { return sim; }, startPlay, stopPlay, finishLevel, placeItem, placeCharacter, select, view, cam, addPictures, openItemEditor, openCharacterEditor, saveScene, exportLevel, importLevel } });
 })();

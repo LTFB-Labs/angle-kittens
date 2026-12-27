@@ -218,6 +218,45 @@
    "pinned": false,
    "target": false,
    "bonus": true
+  },
+  {
+   "id": "near1",
+   "item": "room-item-27",
+   "x": 790,
+   "y": 9.7,
+   "angle": 0,
+   "scale": 1.596,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false,
+   "dist": 0.75
+  },
+  {
+   "id": "near2",
+   "item": "room-item-28",
+   "x": 860,
+   "y": 602.5,
+   "angle": 0,
+   "scale": 2.632,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false,
+   "dist": 0.75
+  },
+  {
+   "id": "near3",
+   "item": "room-item-28",
+   "x": 1530,
+   "y": 598.0,
+   "angle": 0,
+   "scale": 2.5,
+   "flip": false,
+   "pinned": false,
+   "target": false,
+   "interactive": false,
+   "dist": 0.75
   }
  ],
  "solids": [
@@ -269,7 +308,7 @@
    "who": "kitty-helper",
    "state": "say",
    "args": {
-    "text": "Добре дошла във всекидневната! Скочи на креслото, после на дивана, на камината и най-горе на етажерката."
+    "text": "Ето я всекидневната! Скочи на креслото, после на дивана, на камината и най-горе на етажерката."
    },
    "wait": true,
    "next": null

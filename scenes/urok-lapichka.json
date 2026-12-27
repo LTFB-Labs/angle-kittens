@@ -1,0 +1,235 @@
+{
+ "id": "urok-lapichka",
+ "name": "Урок: Лапичката",
+ "description": "Как се скача: лапичката нагоре, напред и назад.",
+ "w": 1500,
+ "h": 540,
+ "color": "#f7f8fc",
+ "background": "pack-green",
+ "gravity": 14,
+ "edges": {
+  "left": true,
+  "right": true,
+  "bottom": true,
+  "top": false
+ },
+ "kitten": {
+  "x": 300,
+  "y": 469,
+  "size": 1,
+  "bounce": 0.02,
+  "weight": 1,
+  "character": "kitty-white"
+ },
+ "placed": [
+  {
+   "id": "p1",
+   "item": "room-item-05",
+   "x": 300,
+   "y": 295.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p2",
+   "item": "stool",
+   "x": 620,
+   "y": 462.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p4",
+   "item": "table",
+   "x": 860,
+   "y": 424.0,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p5",
+   "item": "room-item-43",
+   "x": 1075,
+   "y": 392.8,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  },
+  {
+   "id": "p6",
+   "item": "room-item-12",
+   "x": 1420,
+   "y": 209.1,
+   "angle": 0,
+   "scale": 1,
+   "flip": false,
+   "pinned": false,
+   "target": false
+  }
+ ],
+ "solids": [
+  {
+   "id": "ground",
+   "kind": "line",
+   "points": [
+    [
+     0,
+     483
+    ],
+    [
+     1500,
+     483
+    ]
+   ],
+   "friction": 0.8,
+   "bounce": 0
+  }
+ ],
+ "characters": [
+  {
+   "id": "helper",
+   "character": "kitty-helper",
+   "x": 1075,
+   "y": 306,
+   "scale": 1,
+   "flip": true,
+   "state": "idle"
+  }
+ ],
+ "overlays": [],
+ "zones": [],
+ "places": [
+  {
+   "id": "na-rafta",
+   "x": 300,
+   "y": 273
+  },
+  {
+   "id": "na-masata",
+   "x": 850,
+   "y": 365
+  },
+  {
+   "id": "na-tabouretkata",
+   "x": 620,
+   "y": 441
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t1",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Хвани лапичката, плъзни я до средата и пусни!"
+   },
+   "cond": {
+    "kind": "range",
+    "min": 78,
+    "max": 102
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Нагоре! Право на рафта.",
+    "place": "na-rafta"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Още малко: до оранжевото, в средата."
+   }
+  },
+  {
+   "id": "t2",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "Сега я плъзни надолу: котето скача напред."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 25,
+    "max": 65
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "Напред, на масата!",
+    "place": "na-masata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "По-надолу, до оранжевото."
+   }
+  },
+  {
+   "id": "t3",
+   "input": "angle",
+   "ask": {
+    "who": "kitty-helper",
+    "text": "А ако я плъзнеш нагоре, скача назад."
+   },
+   "cond": {
+    "kind": "range",
+    "min": 115,
+    "max": 155
+   },
+   "yes": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "И обратно на табуретката!",
+    "place": "na-tabouretkata"
+   },
+   "no": {
+    "who": "kitty-helper",
+    "state": "say",
+    "text": "По-нагоре, до оранжевото."
+   }
+  }
+ ],
+ "controls": [
+  {
+   "id": "paw",
+   "kind": "paw",
+   "tasks": true
+  }
+ ],
+ "flow": {
+  "id": "start",
+  "type": "start",
+  "next": {
+   "id": "f0",
+   "type": "tasks",
+   "next": {
+    "id": "f1",
+    "type": "act",
+    "who": "kitty-helper",
+    "state": "say",
+    "args": {
+     "text": "Браво! Ти избираш ъгъла, котето скача."
+    },
+    "wait": true,
+    "next": {
+     "id": "f2",
+     "type": "done"
+    }
+   }
+  }
+ },
+ "lesson": {
+  "hand": "now"
+ }
+}
